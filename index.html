@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
 <meta name="description" content="Analizor CSV offline pentru Dacia Duster 1.5 Blue dCi (DPF, EGR, Turbină)">
-<title>Duster OBD Monitor v0.2.0 — Analiză CSV & Grafice</title>
+<title>Duster OBD Monitor v0.2.1 — Analiză CSV & Grafice</title>
 <style>
   :root {
     color-scheme: dark;
@@ -69,6 +69,11 @@
   .upload-card.dragover {
     border-color: var(--accent);
     background: rgba(56, 189, 248, 0.06);
+  }
+  .file-status {
+    margin-top: 8px;
+    font-size: 0.82rem;
+    color: var(--muted);
   }
   .btn-row {
     display: flex;
@@ -212,6 +217,7 @@
   .alert-item.crit { border-left-color: var(--crit); background: var(--crit-bg); }
   .alert-item.ok { border-left-color: var(--ok); background: var(--ok-bg); }
 
+  .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
   th, td {
     padding: 8px 9px;
@@ -261,7 +267,7 @@
       <h1>DUSTER OBD MONITOR · Analiză CSV & Grafice</h1>
       <p>Dacia Duster 1.5 Blue dCi · Procesare 100% locală în browser (fără date live)</p>
     </div>
-    <span class="badge">Versiune 0.2.0 · CSV Offline</span>
+    <span class="badge">Versiune 0.2.1 · CSV Offline</span>
   </header>
 
   <div class="upload-card" id="dropZone">
@@ -272,6 +278,7 @@
       <button id="btnDemoGood" type="button">Exemplu: Regenerare urbană OK (3,76 g)</button>
       <button id="btnExportJson" type="button">Export sesiune JSON</button>
     </div>
+    <div class="file-status" id="fileStatus">Niciun fișier încărcat.</div>
   </div>
 
   <div id="verdictBanner" class="verdict">
@@ -338,19 +345,21 @@
 
     <div class="card">
       <h2>Status Senzori / PID-uri (Detecție Valori Înghețate)</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Parametru</th>
-            <th>Ultima val.</th>
-            <th>Val. unice</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody id="pidTableBody">
-          <tr><td colspan="4" style="color:var(--muted);">Niciun fișier analizat încă.</td></tr>
-        </tbody>
-      </table>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Parametru</th>
+              <th>Ultima val.</th>
+              <th>Val. unice</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="pidTableBody">
+            <tr><td colspan="4" style="color:var(--muted);">Niciun fișier analizat încă.</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -367,670 +376,716 @@
 
   <div class="card">
     <h2>Istoric Local Sesiuni <button id="btnClearHistory" type="button">Șterge istoricul</button></h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Fișier</th>
-          <th>Funingine</th>
-          <th>Regen (1 / 2)</th>
-          <th>Temp. max</th>
-          <th>Verdict</th>
-        </tr>
-      </thead>
-      <tbody id="historyBody">
-        <tr><td colspan="5" style="color:var(--muted);">Nu există sesiuni salvate încă.</td></tr>
-      </tbody>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Fișier</th>
+            <th>Funingine</th>
+            <th>Regen (1 / 2)</th>
+            <th>Temp. max</th>
+            <th>Verdict</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr><td colspan="5" style="color:var(--muted);">Nu există sesiuni salvate încă.</td></tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 
   <footer>
-    Versiune 0.2.0 · Duster OBD Monitor (Analizor CSV & Grafice). Datele rămân strict în browserul tău.
+    Versiune 0.2.1 · Duster OBD Monitor (Analizor CSV & Grafice). Datele rămân strict în browserul tău.
   </footer>
 </div>
 
 <script>
-const $ = id => document.getElementById(id);
-const STORAGE_THRESHOLDS = 'duster_obd_thresholds_v2';
-const STORAGE_HISTORY = 'duster_obd_history_v2';
+(function () {
+  const $ = id => document.getElementById(id);
+  const STORAGE_THRESHOLDS = 'duster_obd_thresholds_v2';
+  const STORAGE_HISTORY = 'duster_obd_history_v2';
 
-const defaultThresholds = {
-  sootWarn: 22,
-  sootCrit: 26,
-  sootEndWarn: 6.0,
-  turbCrit: 660,
-  staleSec: 20
-};
-
-let thresholds = loadThresholds();
-let lastSession = null;
-
-function loadThresholds() {
-  try {
-    return Object.assign({}, defaultThresholds, JSON.parse(localStorage.getItem(STORAGE_THRESHOLDS)) || {});
-  } catch { return Object.assign({}, defaultThresholds); }
-}
-
-function applyThresholds() {
-  $('thSootWarn').value = thresholds.sootWarn;
-  $('thSootCrit').value = thresholds.sootCrit;
-  $('thSootEndWarn').value = thresholds.sootEndWarn;
-  $('thTurbCrit').value = thresholds.turbCrit;
-  $('thStaleSec').value = thresholds.staleSec;
-}
-
-function saveThresholds() {
-  thresholds = {
-    sootWarn: parseFloat($('thSootWarn').value) || defaultThresholds.sootWarn,
-    sootCrit: parseFloat($('thSootCrit').value) || defaultThresholds.sootCrit,
-    sootEndWarn: parseFloat($('thSootEndWarn').value) || defaultThresholds.sootEndWarn,
-    turbCrit: parseFloat($('thTurbCrit').value) || defaultThresholds.turbCrit,
-    staleSec: parseFloat($('thStaleSec').value) || defaultThresholds.staleSec
+  const defaultThresholds = {
+    sootWarn: 22,
+    sootCrit: 26,
+    sootEndWarn: 6.0,
+    turbCrit: 660,
+    staleSec: 20
   };
-  localStorage.setItem(STORAGE_THRESHOLDS, JSON.stringify(thresholds));
-  if (lastSession) analyzeParsed(lastSession.parsed, lastSession.fileName, false);
-}
 
-function detectDelimiter(text) {
-  const first = text.replace(/^﻿/, '').split(/
-?
-/).find(x => x.trim()) || '';
-  const candidates = [',', ';', '	'];
-  let best = ',', max = -1;
-  for (const d of candidates) {
-    let count = 0, quoted = false;
-    for (let i = 0; i < first.length; i++) {
-      const c = first[i];
-      if (c === '"') {
-        if (quoted && first[i + 1] === '"') i++;
-        else quoted = !quoted;
-      } else if (c === d && !quoted) count++;
-    }
-    if (count > max) { max = count; best = d; }
+  let thresholds = loadThresholds();
+  let lastSession = null;
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
-  return best;
-}
 
-function parseCSV(text) {
-  text = String(text || '').replace(/^﻿/, '');
-  const delimiter = detectDelimiter(text);
-  const table = [];
-  let row = [], value = '', quoted = false;
+  function setFileStatus(msg, isError = false) {
+    const el = $('fileStatus');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.color = isError ? '#f87171' : '#94a3b8';
+  }
 
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') {
-      if (quoted && text[i + 1] === '"') { value += '"'; i++; }
-      else quoted = !quoted;
-    } else if (c === delimiter && !quoted) {
-      row.push(value); value = '';
-    } else if ((c === '
-' || c === '
-') && !quoted) {
-      if (c === '
-' && text[i + 1] === '
-') i++;
-      row.push(value);
-      if (row.some(x => String(x).trim() !== '')) table.push(row);
-      row = []; value = '';
-    } else {
-      value += c;
+  function loadThresholds() {
+    try {
+      return Object.assign({}, defaultThresholds, JSON.parse(localStorage.getItem(STORAGE_THRESHOLDS)) || {});
+    } catch (e) {
+      return Object.assign({}, defaultThresholds);
     }
   }
-  if (value.length || row.length) {
-    row.push(value);
-    if (row.some(x => String(x).trim() !== '')) table.push(row);
-  }
-  if (table.length < 2) return { headers: [], data: [], delimiter };
 
-  const headers = table[0].map(x => String(x).trim());
-  const data = table.slice(1).map(vals => {
-    const obj = {};
-    headers.forEach((h, idx) => { obj[h] = vals[idx] ?? ''; });
-    return obj;
-  });
-  return { headers, data, delimiter };
-}
-
-function num(v) {
-  if (v === null || v === undefined) return null;
-  let s = String(v).trim();
-  if (!s || s === '—' || s === '-') return null;
-  s = s.replace(/\s/g, '');
-  if (s.includes(',') && s.includes('.')) {
-    if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.');
-    else s = s.replace(/,/g, '');
-  } else if (s.includes(',')) {
-    s = s.replace(',', '.');
-  }
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
-}
-
-function normalizeHeader(v) {
-  return String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
-function findColumn(headers, parts, exactOnly = false) {
-  const norm = headers.map(h => ({ original: h, value: normalizeHeader(h) }));
-  for (const p of parts) {
-    const target = normalizeHeader(p);
-    const exact = norm.find(h => h.value === target);
-    if (exact) return exact.original;
-    if (!exactOnly) {
-      const found = norm.find(h => h.value.includes(target));
-      if (found) return found.original;
-    }
-  }
-  return null;
-}
-
-function parseClock(v) {
-  if (v === null || v === undefined) return null;
-  const m = String(v).trim().match(/(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?/);
-  if (!m) return null;
-  const h = Number(m[1]), min = Number(m[2]), s = Number(m[3]), frac = m[4] ? Number('0.' + m[4]) : 0;
-  if (h > 23 || min > 59 || s > 59) return null;
-  return h * 3600 + min * 60 + s + frac;
-}
-
-function formatSeconds(sec) {
-  if (!Number.isFinite(sec) || sec < 0) return '—';
-  const total = Math.round(sec);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h}h ${m}m ${s}s`;
-  if (m > 0) return `${m}m ${s}s`;
-  return `${s}s`;
-}
-
-function analyzeParsed(parsed, fileName, saveToHistory = true) {
-  const { headers, data } = parsed;
-  if (!data.length || !headers.length) return;
-  lastSession = { parsed, fileName };
-
-  const kT = findColumn(headers, ['time'], true) || findColumn(headers, ['time'], false) || headers[0];
-  const kS = findColumn(headers, ['SOOT IN THE PARTICLE FILTER', 'SOOT PARTICLE FILTER', 'DPF SOOT', 'SOOT']);
-  const kP = findColumn(headers, ['PARTICLE FILTER PRESSURE DIFF', 'DPF DIFFERENTIAL PRESSURE', 'PRESSURE DIFF']);
-  const kR = findColumn(headers, ['Particulate Filter DPF Regeneration in progress', 'DPF Regeneration in progress', 'Regeneration']);
-  const kTin = findColumn(headers, ['Turbocharger A Turbine Inlet Temperature', 'Turbine Inlet Temperature']);
-  const kTout = findColumn(headers, ['Turbocharger A Turbine Outlet Temperature', 'Turbine Outlet Temperature']);
-  const kEgrA = findColumn(headers, ['EGR Mass Flow Rate A', 'EGR A']);
-  const kEgrB = findColumn(headers, ['EGR Mass Flow Rate B', 'EGR B']);
-
-  // Build elapsed timeline handling midnight rollover
-  const rawClocks = data.map(r => parseClock(r[kT]));
-  const elapsed = [];
-  let dayOffset = 0, prevClock = null;
-  for (let i = 0; i < rawClocks.length; i++) {
-    const c = rawClocks[i];
-    if (c === null) { elapsed.push(null); continue; }
-    if (prevClock !== null && c < prevClock && (prevClock - c) > 12 * 3600) dayOffset += 86400;
-    elapsed.push(c + dayOffset);
-    prevClock = c;
+  function applyThresholds() {
+    $('thSootWarn').value = thresholds.sootWarn;
+    $('thSootCrit').value = thresholds.sootCrit;
+    $('thSootEndWarn').value = thresholds.sootEndWarn;
+    $('thTurbCrit').value = thresholds.turbCrit;
+    $('thStaleSec').value = thresholds.staleSec;
   }
 
-  const validElapsed = elapsed.filter(v => v !== null);
-  const totalDuration = validElapsed.length > 1 ? validElapsed[validElapsed.length - 1] - validElapsed[0] : null;
-
-  const intervals = [];
-  for (let i = 0; i < elapsed.length - 1; i++) {
-    if (elapsed[i] !== null && elapsed[i + 1] !== null) {
-      const d = elapsed[i + 1] - elapsed[i];
-      if (d > 0 && d < 3600) intervals.push(d);
-    }
+  function saveThresholds() {
+    thresholds = {
+      sootWarn: parseFloat($('thSootWarn').value) || defaultThresholds.sootWarn,
+      sootCrit: parseFloat($('thSootCrit').value) || defaultThresholds.sootCrit,
+      sootEndWarn: parseFloat($('thSootEndWarn').value) || defaultThresholds.sootEndWarn,
+      turbCrit: parseFloat($('thTurbCrit').value) || defaultThresholds.turbCrit,
+      staleSec: parseFloat($('thStaleSec').value) || defaultThresholds.staleSec
+    };
+    try {
+      localStorage.setItem(STORAGE_THRESHOLDS, JSON.stringify(thresholds));
+    } catch (e) {}
+    if (lastSession) analyzeParsed(lastSession.parsed, lastSession.fileName, false);
   }
-  const sortedInt = [...intervals].sort((a, b) => a - b);
-  const medianInt = sortedInt.length
-    ? (sortedInt.length % 2 ? sortedInt[Math.floor(sortedInt.length / 2)] : (sortedInt[sortedInt.length / 2 - 1] + sortedInt[sortedInt.length / 2]) / 2)
-    : null;
 
-  const seriesSoot = data.map(r => kS ? num(r[kS]) : null);
-  const seriesRegen = data.map(r => kR ? num(r[kR]) : null);
-  const seriesTin = data.map(r => kTin ? num(r[kTin]) : null);
-  const seriesTout = data.map(r => kTout ? num(r[kTout]) : null);
-  const seriesPress = data.map(r => kP ? num(r[kP]) : null);
-  const seriesEgrA = data.map(r => kEgrA ? num(r[kEgrA]) : null);
-  const seriesEgrB = data.map(r => kEgrB ? num(r[kEgrB]) : null);
-
-  const validSoot = seriesSoot.filter(v => v !== null);
-  const sootStart = validSoot.length ? validSoot[0] : null;
-  const sootEnd = validSoot.length ? validSoot[validSoot.length - 1] : null;
-  const sootMin = validSoot.length ? Math.min(...validSoot) : null;
-  const sootMax = validSoot.length ? Math.max(...validSoot) : null;
-
-  let secState1 = 0, secState2 = 0, rows1 = 0, rows2 = 0;
-  for (let i = 0; i < data.length; i++) {
-    const st = seriesRegen[i];
-    if (st === 1) rows1++;
-    else if (st === 2) rows2++;
-    if (i < data.length - 1 && elapsed[i] !== null && elapsed[i + 1] !== null) {
-      let dt = elapsed[i + 1] - elapsed[i];
-      if (dt > 0) {
-        if (medianInt !== null) dt = Math.min(dt, medianInt * 2);
-        if (st === 1) secState1 += dt;
-        else if (st === 2) secState2 += dt;
+  function detectDelimiter(text) {
+    const first = text.replace(/^\uFEFF/, '').split(/\r?\n/).find(x => x.trim()) || '';
+    const candidates = [',', ';', '\t'];
+    let best = ',', max = -1;
+    for (const d of candidates) {
+      let count = 0, quoted = false;
+      for (let i = 0; i < first.length; i++) {
+        const c = first[i];
+        if (c === '"') {
+          if (quoted && first[i + 1] === '"') i++;
+          else quoted = !quoted;
+        } else if (c === d && !quoted) {
+          count++;
+        }
+      }
+      if (count > max) {
+        max = count;
+        best = d;
       }
     }
+    return best;
   }
 
-  const validTin = seriesTin.filter(v => v !== null);
-  const tinMax = validTin.length ? Math.max(...validTin) : null;
-  const tinMean = validTin.length ? validTin.reduce((a, b) => a + b, 0) / validTin.length : null;
+  function parseCSV(text) {
+    text = String(text || '').replace(/^\uFEFF/, '');
+    const delimiter = detectDelimiter(text);
+    const table = [];
+    let row = [], value = '', quoted = false;
 
-  const validPress = seriesPress.filter(v => v !== null);
-  const pressMin = validPress.length ? Math.min(...validPress) : null;
-  const pressMax = validPress.length ? Math.max(...validPress) : null;
-
-  const validEgrA = seriesEgrA.filter(v => v !== null);
-  const validEgrB = seriesEgrB.filter(v => v !== null);
-  const egrAMean = validEgrA.length ? validEgrA.reduce((a, b) => a + b, 0) / validEgrA.length : null;
-  const egrBMean = validEgrB.length ? validEgrB.reduce((a, b) => a + b, 0) / validEgrB.length : null;
-  const egrAMax = validEgrA.length ? Math.max(...validEgrA) : null;
-  const egrBMax = validEgrB.length ? Math.max(...validEgrB) : null;
-
-  // PID frozen check
-  const pidStatuses = [];
-  let staleCount = 0;
-  for (const h of headers) {
-    if (h === kT || h.toLowerCase().startsWith('unnamed')) continue;
-    const pts = data.map((r, idx) => ({ val: num(r[h]), t: elapsed[idx] })).filter(x => x.val !== null);
-    if (!pts.length) {
-      pidStatuses.push({ name: h, last: 'NaN', unique: 0, status: 'crit', label: 'Fără date' });
-      staleCount++;
-      continue;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === '"') {
+        if (quoted && text[i + 1] === '"') {
+          value += '"';
+          i++;
+        } else {
+          quoted = !quoted;
+        }
+      } else if (c === delimiter && !quoted) {
+        row.push(value);
+        value = '';
+      } else if ((c === '\n' || c === '\r') && !quoted) {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(value);
+        if (row.some(x => String(x).trim() !== '')) table.push(row);
+        row = [];
+        value = '';
+      } else {
+        value += c;
+      }
     }
-    const uniqueCount = new Set(pts.map(x => x.val)).size;
-    let lastChangeT = pts[0].t;
-    for (let i = 1; i < pts.length; i++) {
-      if (pts[i].val !== pts[i - 1].val && pts[i].t !== null) lastChangeT = pts[i].t;
+    if (value.length || row.length) {
+      row.push(value);
+      if (row.some(x => String(x).trim() !== '')) table.push(row);
     }
-    const endT = pts[pts.length - 1].t;
-    const frozenSec = (endT !== null && lastChangeT !== null) ? Math.max(0, endT - lastChangeT) : 0;
-    const isStale = uniqueCount <= 2 || frozenSec >= thresholds.staleSec;
-    if (isStale) staleCount++;
-    pidStatuses.push({
-      name: h,
-      last: pts[pts.length - 1].val.toFixed(2),
-      unique: uniqueCount,
-      status: isStale ? 'warn' : 'ok',
-      label: isStale ? `Înghețat (${Math.round(frozenSec)}s)` : 'Activ'
+    if (table.length < 2) return { headers: [], data: [], delimiter };
+
+    const headers = table[0].map(x => String(x).trim());
+    const data = table.slice(1).map(vals => {
+      const obj = {};
+      headers.forEach((h, idx) => { obj[h] = vals[idx] ?? ''; });
+      return obj;
     });
+    return { headers, data, delimiter };
   }
 
-  // Alerts & Verdict (with proper handling of state 1 vs state 2)
-  const alerts = [];
-  let severity = 'ok';
-  const sootDrop = (sootStart !== null && sootEnd !== null) ? (sootStart - sootEnd) : 0;
-
-  if (sootMax !== null && sootMax >= thresholds.sootCrit) {
-    alerts.push({ lvl: 'crit', text: `Funinginea a atins ${sootMax.toFixed(2)} g (peste pragul critic de ${thresholds.sootCrit} g).` });
-    severity = 'crit';
-  } else if (sootMax !== null && sootMax >= thresholds.sootWarn) {
-    alerts.push({ lvl: 'warn', text: `Funinginea maximă a ajuns la ${sootMax.toFixed(2)} g (peste pragul de atenție de ${thresholds.sootWarn} g).` });
-    if (severity === 'ok') severity = 'warn';
-  }
-
-  if (rows1 > 0 || rows2 > 0) {
-    const stateNote = rows2 === 0
-      ? `Regenerare DPF detectată în starea 1 (${rows1} înregistrări, ~${formatSeconds(secState1)}; starea 2 = 0 înregistrări — normal pentru acest PID când ECU raportează ciclul în starea 1).`
-      : `Regenerare DPF detectată: starea 1 = ${formatSeconds(secState1)} (${rows1} rânduri), starea 2 = ${formatSeconds(secState2)} (${rows2} rânduri).`;
-    alerts.push({ lvl: 'info', text: stateNote });
-
-    if (sootDrop > 2.0 && sootEnd !== null && sootEnd <= thresholds.sootEndWarn) {
-      alerts.push({ lvl: 'ok', text: `Regenerare eficientă confirmată: funinginea a scăzut cu ${sootDrop.toFixed(2)} g (de la ${sootStart.toFixed(2)} g la ${sootEnd.toFixed(2)} g).` });
-    } else if (sootEnd !== null && sootEnd > thresholds.sootEndWarn) {
-      alerts.push({ lvl: 'warn', text: `Funinginea finală (${sootEnd.toFixed(2)} g) a rămas peste ${thresholds.sootEndWarn} g — posibil ciclu întrerupt înainte de finalizare.` });
-      if (severity === 'ok') severity = 'warn';
+  function num(v) {
+    if (v === null || v === undefined) return null;
+    let s = String(v).trim();
+    if (!s || s === '—' || s === '-' || s.toLowerCase() === 'nan' || s.toLowerCase() === 'null') return null;
+    s = s.replace(/\s/g, '');
+    if (s.includes(',') && s.includes('.')) {
+      if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.');
+      else s = s.replace(/,/g, '');
+    } else if (s.includes(',')) {
+      s = s.replace(',', '.');
     }
-  } else if (sootDrop > 2.0) {
-    alerts.push({ lvl: 'ok', text: `Scădere clară a funinginii (${sootStart.toFixed(2)} g → ${sootEnd.toFixed(2)} g), chiar dacă flag-ul de regenerare a rămas pe 0.` });
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
   }
 
-  if (tinMax !== null && tinMax >= thresholds.turbCrit) {
-    alerts.push({ lvl: 'warn', text: `Temperatură maximă la intrarea în turbină: ${tinMax.toFixed(1)} °C (peste pragul de ${thresholds.turbCrit} °C).` });
-    if (severity === 'ok') severity = 'warn';
+  function normalizeHeader(v) {
+    return String(v || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
   }
 
-  if (staleCount > 0) {
-    alerts.push({ lvl: 'info', text: `${staleCount} din ${pidStatuses.length} parametri au rămas înghețați spre finalul înregistrării (verifică tabelul din dreapta).` });
+  function findColumn(headers, parts, exactOnly = false) {
+    const norm = headers.map(h => ({ original: h, value: normalizeHeader(h) }));
+    for (const p of parts) {
+      const target = normalizeHeader(p);
+      const exact = norm.find(h => h.value === target);
+      if (exact) return exact.original;
+      if (!exactOnly) {
+        const found = norm.find(h => h.value.includes(target));
+        if (found) return found.original;
+      }
+    }
+    return null;
   }
 
-  if (!alerts.length) {
-    alerts.push({ lvl: 'ok', text: 'Toți parametrii analizați se încadrează în limitele normale.' });
+  function parseClock(v) {
+    if (v === null || v === undefined) return null;
+    const m = String(v).trim().match(/(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?/);
+    if (!m) return null;
+    const h = Number(m[1]), min = Number(m[2]), s = Number(m[3]), frac = m[4] ? Number('0.' + m[4]) : 0;
+    if (h > 23 || min > 59 || s > 59) return null;
+    return h * 3600 + min * 60 + s + frac;
   }
 
-  // Update KPIs
-  $('kpiSootFlow').textContent = (sootStart !== null && sootEnd !== null) ? `${sootStart.toFixed(2)} → ${sootEnd.toFixed(2)} g` : '—';
-  $('kpiSootRange').textContent = (sootMin !== null && sootMax !== null) ? `Min / Max: ${sootMin.toFixed(2)} / ${sootMax.toFixed(2)} g` : 'Min / Max: —';
-  $('kpiRegenTime').textContent = (secState1 + secState2) > 0 ? formatSeconds(secState1 + secState2) : '0s';
-  $('kpiRegenStates').textContent = `Starea 1: ${rows1} · Starea 2: ${rows2}`;
-  $('kpiTurbMax').textContent = tinMax !== null ? `${tinMax.toFixed(1)} °C` : '—';
-  $('kpiTurbMean').textContent = tinMean !== null ? `Medie: ${tinMean.toFixed(1)} °C` : 'Medie: —';
-  $('kpiPressMax').textContent = pressMax !== null ? `${pressMax.toFixed(0)} mbar` : '—';
-  $('kpiPressRange').textContent = (pressMin !== null && pressMax !== null) ? `Min / Max: ${pressMin.toFixed(0)} / ${pressMax.toFixed(0)} mbar` : 'Min / Max: —';
-  $('kpiEgr').textContent = (egrAMean !== null && egrBMean !== null) ? `${egrAMean.toFixed(1)} / ${egrBMean.toFixed(1)} g/s` : '—';
-  $('kpiEgrMax').textContent = (egrAMax !== null && egrBMax !== null) ? `Vârfuri: ${egrAMax.toFixed(1)} / ${egrBMax.toFixed(1)} g/s` : 'Vârfuri: —';
-  $('kpiStale').textContent = `${staleCount} / ${pidStatuses.length} blocați`;
-  $('kpiSamples').textContent = `${data.length.toLocaleString('ro-RO')} rânduri (${formatSeconds(totalDuration)})`;
-
-  // Banner
-  const banner = $('verdictBanner');
-  banner.className = `verdict ${severity}`;
-  $('verdictTitle').textContent = severity === 'ok'
-    ? 'VERDICT: OK — Comportament normal'
-    : severity === 'warn'
-      ? 'VERDICT: ATENȚIE — De urmărit'
-      : 'VERDICT: ALERTĂ CRITICĂ — Verificare recomandată';
-  $('verdictDesc').textContent = `Fișier analizat: ${fileName} (${data.length.toLocaleString('ro-RO')} înregistrări).`;
-
-  // Alerts & PID Table
-  $('alertList').innerHTML = alerts.map(a => `<div class="alert-item ${a.lvl}">${a.text}</div>`).join('');
-  $('pidTableBody').innerHTML = pidStatuses.map(p => `
-    <tr>
-      <td>${p.name}</td>
-      <td>${p.last}</td>
-      <td>${p.unique}</td>
-      <td><span class="tag ${p.status}">${p.label}</span></td>
-    </tr>
-  `).join('');
-
-  // Render Charts with interactive hover tooltips
-  const timeLabels = data.map(r => String(r[kT] || '').split('.')[0]);
-
-  renderInteractiveChart({
-    canvasId: 'chartSoot',
-    tipId: 'tipSoot',
-    labels: timeLabels,
-    minY: 0,
-    maxY: Math.max(25, (sootMax || 20) * 1.08),
-    yUnit: 'g',
-    bands: seriesRegen,
-    series: [
-      { name: 'Funingine', unit: 'g', color: '#38bdf8', data: seriesSoot, scaleMax: null }
-    ]
-  });
-
-  const maxTemp = Math.max(600, ...(validTin.length ? validTin : [0]), ...(seriesTout.filter(v => v !== null)));
-  const maxP = Math.max(100, ...(validPress.length ? validPress : [0]));
-  renderInteractiveChart({
-    canvasId: 'chartTurb',
-    tipId: 'tipTurb',
-    labels: timeLabels,
-    minY: 0,
-    maxY: maxTemp,
-    yUnit: '°C',
-    series: [
-      { name: 'Intrare turbină', unit: '°C', color: '#f97316', data: seriesTin, scaleMax: maxTemp },
-      { name: 'Ieșire turbină', unit: '°C', color: '#a78bfa', data: seriesTout, scaleMax: maxTemp },
-      { name: 'Presiune dif. DPF', unit: 'mbar', color: '#2dd4bf', data: seriesPress, scaleMax: maxP }
-    ]
-  });
-
-  const maxEgr = Math.max(20, ...(validEgrA.length ? validEgrA : [0]), ...(validEgrB.length ? validEgrB : [0])) * 1.1;
-  renderInteractiveChart({
-    canvasId: 'chartEgr',
-    tipId: 'tipEgr',
-    labels: timeLabels,
-    minY: 0,
-    maxY: maxEgr,
-    yUnit: 'g/s',
-    series: [
-      { name: 'EGR B', unit: 'g/s', color: '#22c55e', data: seriesEgrB, scaleMax: maxEgr },
-      { name: 'EGR A', unit: 'g/s', color: '#eab308', data: seriesEgrA, scaleMax: maxEgr }
-    ]
-  });
-
-  if (saveToHistory) {
-    saveHistoryItem({
-      name: fileName,
-      soot: (sootStart !== null && sootEnd !== null) ? `${sootStart.toFixed(2)} → ${sootEnd.toFixed(2)} g` : '—',
-      regen: `${rows1} / ${rows2} (${formatSeconds(secState1 + secState2)})`,
-      turb: tinMax !== null ? `${tinMax.toFixed(0)} °C` : '—',
-      severity
-    });
-    renderHistory();
+  function formatSeconds(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '—';
+    const total = Math.round(sec);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) return `${h}h ${m}m ${s}s`;
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}s`;
   }
-}
 
-function renderInteractiveChart({ canvasId, tipId, labels, minY, maxY, yUnit, bands, series }) {
-  const canvas = $(canvasId);
-  const tip = $(tipId);
-  const ctx = canvas.getContext('2d');
-  const w = canvas.width, h = canvas.height;
-  const pad = { top: 18, right: 16, bottom: 28, left: 48 };
-  const plotW = w - pad.left - pad.right;
-  const plotH = h - pad.top - pad.bottom;
-  const n = labels.length;
+  function analyzeParsed(parsed, fileName, saveToHistory = true) {
+    const { headers, data } = parsed;
+    if (!data.length || !headers.length) {
+      setFileStatus(`Fișierul "${fileName}" nu conține rânduri valide de date CSV.`, true);
+      return;
+    }
+    lastSession = { parsed, fileName };
+    setFileStatus(`Încărcat: ${fileName} (${data.length.toLocaleString('ro-RO')} rânduri, ${headers.length} coloane).`, false);
 
-  function drawBase(hoverIdx = null) {
-    ctx.clearRect(0, 0, w, h);
+    const kT = findColumn(headers, ['time'], true) || findColumn(headers, ['time'], false) || headers[0];
+    const kS = findColumn(headers, ['SOOT IN THE PARTICLE FILTER', 'SOOT PARTICLE FILTER', 'DPF SOOT', 'SOOT']);
+    const kP = findColumn(headers, ['PARTICLE FILTER PRESSURE DIFF', 'DPF DIFFERENTIAL PRESSURE', 'PRESSURE DIFF']);
+    const kR = findColumn(headers, ['Particulate Filter DPF Regeneration in progress', 'DPF Regeneration in progress', 'Regeneration']);
+    const kTin = findColumn(headers, ['Turbocharger A Turbine Inlet Temperature', 'Turbine Inlet Temperature']);
+    const kTout = findColumn(headers, ['Turbocharger A Turbine Outlet Temperature', 'Turbine Outlet Temperature']);
+    const kEgrA = findColumn(headers, ['EGR Mass Flow Rate A', 'EGR A']);
+    const kEgrB = findColumn(headers, ['EGR Mass Flow Rate B', 'EGR B']);
 
-    // Regen bands if present
-    if (bands && n > 1) {
-      const stepW = Math.max(1.5, plotW / n);
-      for (let i = 0; i < n; i++) {
-        if (bands[i] === 1 || bands[i] === 2) {
-          ctx.fillStyle = bands[i] === 2 ? 'rgba(239, 68, 68, 0.24)' : 'rgba(245, 158, 11, 0.20)';
-          const x = pad.left + (i / (n - 1)) * plotW;
-          ctx.fillRect(x, pad.top, stepW, plotH);
+    const rawClocks = data.map(r => parseClock(r[kT]));
+    const elapsed = [];
+    let dayOffset = 0, prevClock = null;
+    for (let i = 0; i < rawClocks.length; i++) {
+      const c = rawClocks[i];
+      if (c === null) {
+        elapsed.push(null);
+        continue;
+      }
+      if (prevClock !== null && c < prevClock && (prevClock - c) > 12 * 3600) dayOffset += 86400;
+      elapsed.push(c + dayOffset);
+      prevClock = c;
+    }
+
+    const validElapsed = elapsed.filter(v => v !== null);
+    const totalDuration = validElapsed.length > 1 ? validElapsed[validElapsed.length - 1] - validElapsed[0] : null;
+
+    const intervals = [];
+    for (let i = 0; i < elapsed.length - 1; i++) {
+      if (elapsed[i] !== null && elapsed[i + 1] !== null) {
+        const d = elapsed[i + 1] - elapsed[i];
+        if (d > 0 && d < 3600) intervals.push(d);
+      }
+    }
+    const sortedInt = [...intervals].sort((a, b) => a - b);
+    const medianInt = sortedInt.length
+      ? (sortedInt.length % 2
+        ? sortedInt[Math.floor(sortedInt.length / 2)]
+        : (sortedInt[sortedInt.length / 2 - 1] + sortedInt[sortedInt.length / 2]) / 2)
+      : null;
+
+    const seriesSoot = data.map(r => kS ? num(r[kS]) : null);
+    const seriesRegen = data.map(r => kR ? num(r[kR]) : null);
+    const seriesTin = data.map(r => kTin ? num(r[kTin]) : null);
+    const seriesTout = data.map(r => kTout ? num(r[kTout]) : null);
+    const seriesPress = data.map(r => kP ? num(r[kP]) : null);
+    const seriesEgrA = data.map(r => kEgrA ? num(r[kEgrA]) : null);
+    const seriesEgrB = data.map(r => kEgrB ? num(r[kEgrB]) : null);
+
+    const validSoot = seriesSoot.filter(v => v !== null);
+    const sootStart = validSoot.length ? validSoot[0] : null;
+    const sootEnd = validSoot.length ? validSoot[validSoot.length - 1] : null;
+    const sootMin = validSoot.length ? Math.min(...validSoot) : null;
+    const sootMax = validSoot.length ? Math.max(...validSoot) : null;
+
+    let secState1 = 0, secState2 = 0, rows1 = 0, rows2 = 0;
+    for (let i = 0; i < data.length; i++) {
+      const st = seriesRegen[i];
+      if (st === 1) rows1++;
+      else if (st === 2) rows2++;
+      if (i < data.length - 1 && elapsed[i] !== null && elapsed[i + 1] !== null) {
+        let dt = elapsed[i + 1] - elapsed[i];
+        if (dt > 0) {
+          if (medianInt !== null) dt = Math.min(dt, medianInt * 2);
+          if (st === 1) secState1 += dt;
+          else if (st === 2) secState2 += dt;
         }
       }
     }
 
-    // Horizontal grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '12px sans-serif';
-    for (let g = 0; g <= 4; g++) {
-      const frac = g / 4;
-      const y = pad.top + plotH - frac * plotH;
-      const val = minY + frac * (maxY - minY);
-      ctx.beginPath();
-      ctx.moveTo(pad.left, y);
-      ctx.lineTo(pad.left + plotW, y);
-      ctx.stroke();
-      ctx.fillText(Math.round(val) + yUnit, 4, y + 4);
-    }
+    const validTin = seriesTin.filter(v => v !== null);
+    const tinMax = validTin.length ? Math.max(...validTin) : null;
+    const tinMean = validTin.length ? validTin.reduce((a, b) => a + b, 0) / validTin.length : null;
 
-    // X-axis timestamps
-    if (n > 1) {
-      const ticks = [0, Math.floor(n * 0.25), Math.floor(n * 0.5), Math.floor(n * 0.75), n - 1];
-      ticks.forEach(idx => {
-        const x = pad.left + (idx / (n - 1)) * plotW;
-        ctx.fillText(labels[idx] || '', Math.min(w - 54, Math.max(pad.left, x - 22)), h - 8);
+    const validPress = seriesPress.filter(v => v !== null);
+    const pressMin = validPress.length ? Math.min(...validPress) : null;
+    const pressMax = validPress.length ? Math.max(...validPress) : null;
+
+    const validEgrA = seriesEgrA.filter(v => v !== null);
+    const validEgrB = seriesEgrB.filter(v => v !== null);
+    const egrAMean = validEgrA.length ? validEgrA.reduce((a, b) => a + b, 0) / validEgrA.length : null;
+    const egrBMean = validEgrB.length ? validEgrB.reduce((a, b) => a + b, 0) / validEgrB.length : null;
+    const egrAMax = validEgrA.length ? Math.max(...validEgrA) : null;
+    const egrBMax = validEgrB.length ? Math.max(...validEgrB) : null;
+
+    const pidStatuses = [];
+    let staleCount = 0;
+    for (const h of headers) {
+      if (h === kT || h.toLowerCase().startsWith('unnamed')) continue;
+      const pts = data.map((r, idx) => ({ val: num(r[h]), t: elapsed[idx] })).filter(x => x.val !== null);
+      if (!pts.length) {
+        pidStatuses.push({ name: h, last: '—', unique: 0, status: 'crit', label: 'Fără date' });
+        staleCount++;
+        continue;
+      }
+      const uniqueCount = new Set(pts.map(x => x.val)).size;
+      let lastChangeT = pts[0].t;
+      for (let i = 1; i < pts.length; i++) {
+        if (pts[i].val !== pts[i - 1].val && pts[i].t !== null) lastChangeT = pts[i].t;
+      }
+      const endT = pts[pts.length - 1].t;
+      const frozenSec = (endT !== null && lastChangeT !== null) ? Math.max(0, endT - lastChangeT) : 0;
+      const isStale = uniqueCount <= 2 || frozenSec >= thresholds.staleSec;
+      if (isStale) staleCount++;
+      pidStatuses.push({
+        name: h,
+        last: pts[pts.length - 1].val.toFixed(2),
+        unique: uniqueCount,
+        status: isStale ? 'warn' : 'ok',
+        label: isStale ? `Înghețat (${Math.round(frozenSec)}s)` : 'Activ'
       });
     }
 
-    // Data lines
-    for (const s of series) {
-      const topScale = s.scaleMax || maxY;
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i < n; i++) {
-        const v = s.data[i];
-        if (v === null || v === undefined) continue;
-        const x = pad.left + (i / Math.max(1, n - 1)) * plotW;
-        const y = pad.top + plotH - Math.min(1, Math.max(0, (v - minY) / (topScale - minY))) * plotH;
-        if (!started) { ctx.moveTo(x, y); started = true; }
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
+    const alerts = [];
+    let severity = 'ok';
+    const sootDrop = (sootStart !== null && sootEnd !== null) ? (sootStart - sootEnd) : 0;
+
+    if (sootMax !== null && sootMax >= thresholds.sootCrit) {
+      alerts.push({ lvl: 'crit', text: `Funinginea a atins ${sootMax.toFixed(2)} g (peste pragul critic de ${thresholds.sootCrit} g).` });
+      severity = 'crit';
+    } else if (sootMax !== null && sootMax >= thresholds.sootWarn) {
+      alerts.push({ lvl: 'warn', text: `Funinginea maximă a ajuns la ${sootMax.toFixed(2)} g (peste pragul de atenție de ${thresholds.sootWarn} g).` });
+      if (severity === 'ok') severity = 'warn';
     }
 
-    // Hover crosshair
-    if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < n) {
-      const hx = pad.left + (hoverIdx / Math.max(1, n - 1)) * plotW;
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
+    if (rows1 > 0 || rows2 > 0) {
+      const stateNote = rows2 === 0
+        ? `Regenerare DPF detectată în starea 1 (${rows1} înregistrări, ~${formatSeconds(secState1)}; starea 2 = 0 înregistrări — normal când ECU raportează ciclul în starea 1).`
+        : `Regenerare DPF detectată: starea 1 = ${formatSeconds(secState1)} (${rows1} rânduri), starea 2 = ${formatSeconds(secState2)} (${rows2} rânduri).`;
+      alerts.push({ lvl: 'info', text: stateNote });
+
+      if (sootDrop > 2.0 && sootEnd !== null && sootEnd <= thresholds.sootEndWarn) {
+        alerts.push({ lvl: 'ok', text: `Regenerare eficientă confirmată: funinginea a scăzut cu ${sootDrop.toFixed(2)} g (de la ${sootStart.toFixed(2)} g la ${sootEnd.toFixed(2)} g).` });
+      } else if (sootEnd !== null && sootEnd > thresholds.sootEndWarn) {
+        alerts.push({ lvl: 'warn', text: `Funinginea finală (${sootEnd.toFixed(2)} g) a rămas peste ${thresholds.sootEndWarn} g — posibil ciclu întrerupt înainte de finalizare.` });
+        if (severity === 'ok') severity = 'warn';
+      }
+    } else if (sootDrop > 2.0) {
+      alerts.push({ lvl: 'ok', text: `Scădere clară a funinginii (${sootStart.toFixed(2)} g → ${sootEnd.toFixed(2)} g), chiar dacă flag-ul de regenerare a rămas pe 0.` });
+    }
+
+    if (tinMax !== null && tinMax >= thresholds.turbCrit) {
+      alerts.push({ lvl: 'warn', text: `Temperatură maximă la intrarea în turbină: ${tinMax.toFixed(1)} °C (peste pragul de ${thresholds.turbCrit} °C).` });
+      if (severity === 'ok') severity = 'warn';
+    }
+
+    if (staleCount > 0) {
+      alerts.push({ lvl: 'info', text: `${staleCount} din ${pidStatuses.length} parametri au rămas înghețați spre finalul înregistrării (verifică tabelul din dreapta).` });
+    }
+
+    if (!alerts.length) {
+      alerts.push({ lvl: 'ok', text: 'Toți parametrii analizați se încadrează în limitele normale.' });
+    }
+
+    $('kpiSootFlow').textContent = (sootStart !== null && sootEnd !== null) ? `${sootStart.toFixed(2)} → ${sootEnd.toFixed(2)} g` : '—';
+    $('kpiSootRange').textContent = (sootMin !== null && sootMax !== null) ? `Min / Max: ${sootMin.toFixed(2)} / ${sootMax.toFixed(2)} g` : 'Min / Max: —';
+    $('kpiRegenTime').textContent = (secState1 + secState2) > 0 ? formatSeconds(secState1 + secState2) : '0s';
+    $('kpiRegenStates').textContent = `Starea 1: ${rows1} · Starea 2: ${rows2}`;
+    $('kpiTurbMax').textContent = tinMax !== null ? `${tinMax.toFixed(1)} °C` : '—';
+    $('kpiTurbMean').textContent = tinMean !== null ? `Medie: ${tinMean.toFixed(1)} °C` : 'Medie: —';
+    $('kpiPressMax').textContent = pressMax !== null ? `${pressMax.toFixed(0)} mbar` : '—';
+    $('kpiPressRange').textContent = (pressMin !== null && pressMax !== null) ? `Min / Max: ${pressMin.toFixed(0)} / ${pressMax.toFixed(0)} mbar` : 'Min / Max: —';
+    $('kpiEgr').textContent = (egrAMean !== null && egrBMean !== null) ? `${egrAMean.toFixed(1)} / ${egrBMean.toFixed(1)} g/s` : '—';
+    $('kpiEgrMax').textContent = (egrAMax !== null && egrBMax !== null) ? `Vârfuri: ${egrAMax.toFixed(1)} / ${egrBMax.toFixed(1)} g/s` : 'Vârfuri: —';
+    $('kpiStale').textContent = `${staleCount} / ${pidStatuses.length} blocați`;
+    $('kpiSamples').textContent = `${data.length.toLocaleString('ro-RO')} rânduri (${formatSeconds(totalDuration)})`;
+
+    const banner = $('verdictBanner');
+    banner.className = `verdict ${severity}`;
+    $('verdictTitle').textContent = severity === 'ok'
+      ? 'VERDICT: OK — Comportament normal'
+      : severity === 'warn'
+        ? 'VERDICT: ATENȚIE — De urmărit'
+        : 'VERDICT: ALERTĂ CRITICĂ — Verificare recomandată';
+    $('verdictDesc').textContent = `Fișier analizat: ${fileName} (${data.length.toLocaleString('ro-RO')} înregistrări).`;
+
+    $('alertList').innerHTML = alerts.map(a => `<div class="alert-item ${escapeHtml(a.lvl)}">${escapeHtml(a.text)}</div>`).join('');
+    $('pidTableBody').innerHTML = pidStatuses.map(p => `
+      <tr>
+        <td>${escapeHtml(p.name)}</td>
+        <td>${escapeHtml(p.last)}</td>
+        <td>${escapeHtml(p.unique)}</td>
+        <td><span class="tag ${escapeHtml(p.status)}">${escapeHtml(p.label)}</span></td>
+      </tr>
+    `).join('');
+
+    const timeLabels = data.map(r => String(r[kT] || '').split('.')[0]);
+
+    renderInteractiveChart({
+      canvasId: 'chartSoot',
+      tipId: 'tipSoot',
+      labels: timeLabels,
+      minY: 0,
+      maxY: Math.max(25, (sootMax || 20) * 1.08),
+      yUnit: 'g',
+      bands: seriesRegen,
+      series: [
+        { name: 'Funingine', unit: 'g', color: '#38bdf8', data: seriesSoot, scaleMax: null }
+      ]
+    });
+
+    const maxTemp = Math.max(600, ...(validTin.length ? validTin : [0]), ...(seriesTout.filter(v => v !== null)));
+    const maxP = Math.max(100, ...(validPress.length ? validPress : [0]));
+    renderInteractiveChart({
+      canvasId: 'chartTurb',
+      tipId: 'tipTurb',
+      labels: timeLabels,
+      minY: 0,
+      maxY: maxTemp,
+      yUnit: '°C',
+      series: [
+        { name: 'Intrare turbină', unit: '°C', color: '#f97316', data: seriesTin, scaleMax: maxTemp },
+        { name: 'Ieșire turbină', unit: '°C', color: '#a78bfa', data: seriesTout, scaleMax: maxTemp },
+        { name: 'Presiune dif. DPF', unit: 'mbar', color: '#2dd4bf', data: seriesPress, scaleMax: maxP }
+      ]
+    });
+
+    const maxEgr = Math.max(20, ...(validEgrA.length ? validEgrA : [0]), ...(validEgrB.length ? validEgrB : [0])) * 1.1;
+    renderInteractiveChart({
+      canvasId: 'chartEgr',
+      tipId: 'tipEgr',
+      labels: timeLabels,
+      minY: 0,
+      maxY: maxEgr,
+      yUnit: 'g/s',
+      series: [
+        { name: 'EGR B', unit: 'g/s', color: '#22c55e', data: seriesEgrB, scaleMax: maxEgr },
+        { name: 'EGR A', unit: 'g/s', color: '#eab308', data: seriesEgrA, scaleMax: maxEgr }
+      ]
+    });
+
+    if (saveToHistory) {
+      saveHistoryItem({
+        name: fileName,
+        soot: (sootStart !== null && sootEnd !== null) ? `${sootStart.toFixed(2)} → ${sootEnd.toFixed(2)} g` : '—',
+        regen: `${rows1} / ${rows2} (${formatSeconds(secState1 + secState2)})`,
+        turb: tinMax !== null ? `${tinMax.toFixed(0)} °C` : '—',
+        severity
+      });
+      renderHistory();
+    }
+  }
+
+  function renderInteractiveChart({ canvasId, tipId, labels, minY, maxY, yUnit, bands, series }) {
+    const canvas = $(canvasId);
+    const tip = $(tipId);
+    if (!canvas || !tip) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    const pad = { top: 18, right: 16, bottom: 28, left: 48 };
+    const plotW = w - pad.left - pad.right;
+    const plotH = h - pad.top - pad.bottom;
+    const n = labels.length;
+
+    function drawBase(hoverIdx = null) {
+      ctx.clearRect(0, 0, w, h);
+
+      if (bands && n > 1) {
+        const stepW = Math.max(1.5, plotW / n);
+        for (let i = 0; i < n; i++) {
+          if (bands[i] === 1 || bands[i] === 2) {
+            ctx.fillStyle = bands[i] === 2 ? 'rgba(239, 68, 68, 0.24)' : 'rgba(245, 158, 11, 0.20)';
+            const x = pad.left + (i / (n - 1)) * plotW;
+            ctx.fillRect(x, pad.top, stepW, plotH);
+          }
+        }
+      }
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(hx, pad.top);
-      ctx.lineTo(hx, pad.top + plotH);
-      ctx.stroke();
-    }
-  }
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px sans-serif';
+      for (let g = 0; g <= 4; g++) {
+        const frac = g / 4;
+        const y = pad.top + plotH - frac * plotH;
+        const val = minY + frac * (maxY - minY);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(pad.left + plotW, y);
+        ctx.stroke();
+        ctx.fillText(Math.round(val) + yUnit, 4, y + 4);
+      }
 
-  drawBase();
+      if (n > 1) {
+        const ticks = [0, Math.floor(n * 0.25), Math.floor(n * 0.5), Math.floor(n * 0.75), n - 1];
+        ticks.forEach(idx => {
+          const x = pad.left + (idx / (n - 1)) * plotW;
+          ctx.fillText(labels[idx] || '', Math.min(w - 54, Math.max(pad.left, x - 22)), h - 8);
+        });
+      }
 
-  function handlePointer(clientX) {
-    if (n < 2) return;
-    const rect = canvas.getBoundingClientRect();
-    const relX = ((clientX - rect.left) / rect.width) * w;
-    const frac = Math.min(1, Math.max(0, (relX - pad.left) / plotW));
-    const idx = Math.round(frac * (n - 1));
-    drawBase(idx);
+      for (const s of series) {
+        const topScale = s.scaleMax || maxY;
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < n; i++) {
+          const v = s.data[i];
+          if (v === null || v === undefined) continue;
+          const x = pad.left + (i / Math.max(1, n - 1)) * plotW;
+          const y = pad.top + plotH - Math.min(1, Math.max(0, (v - minY) / (topScale - minY))) * plotH;
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
 
-    const lines = [`<strong>${labels[idx] || 'Punct ' + idx}</strong>`];
-    if (bands && (bands[idx] === 1 || bands[idx] === 2)) {
-      lines.push(`Regen DPF: Stare ${bands[idx]}`);
-    }
-    for (const s of series) {
-      const v = s.data[idx];
-      if (v !== null && v !== undefined) {
-        lines.push(`<span style="color:${s.color}">●</span> ${s.name}: <b>${v.toFixed(2)} ${s.unit}</b>`);
+      if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < n) {
+        const hx = pad.left + (hoverIdx / Math.max(1, n - 1)) * plotW;
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(hx, pad.top);
+        ctx.lineTo(hx, pad.top + plotH);
+        ctx.stroke();
       }
     }
-    tip.innerHTML = lines.join('<br>');
-    tip.style.display = 'block';
-    const leftPct = (idx / (n - 1)) * 100;
-    tip.style.left = leftPct > 65 ? 'auto' : `${Math.max(2, leftPct)}%`;
-    tip.style.right = leftPct > 65 ? `${Math.max(2, 100 - leftPct)}%` : 'auto';
-    tip.style.top = '8px';
-  }
 
-  canvas.onmousemove = e => handlePointer(e.clientX);
-  canvas.ontouchmove = e => { if (e.touches[0]) handlePointer(e.touches[0].clientX); };
-  canvas.onmouseleave = () => { tip.style.display = 'none'; drawBase(); };
-  canvas.ontouchend = () => { tip.style.display = 'none'; drawBase(); };
-}
+    drawBase();
 
-function saveHistoryItem(item) {
-  try {
-    const list = JSON.parse(localStorage.getItem(STORAGE_HISTORY)) || [];
-    list.unshift(item);
-    localStorage.setItem(STORAGE_HISTORY, JSON.stringify(list.slice(0, 20)));
-  } catch {}
-}
+    function handlePointer(clientX) {
+      if (n < 2) return;
+      const rect = canvas.getBoundingClientRect();
+      const relX = ((clientX - rect.left) / rect.width) * w;
+      const frac = Math.min(1, Math.max(0, (relX - pad.left) / plotW));
+      const idx = Math.round(frac * (n - 1));
+      drawBase(idx);
 
-function renderHistory() {
-  const body = $('historyBody');
-  let list = [];
-  try { list = JSON.parse(localStorage.getItem(STORAGE_HISTORY)) || []; } catch {}
-  if (!list.length) {
-    body.innerHTML = '<tr><td colspan="5" style="color:var(--muted);">Nu există sesiuni salvate încă.</td></tr>';
-    return;
-  }
-  const mapLbl = { ok: 'OK', warn: 'Atenție', crit: 'Critic' };
-  body.innerHTML = list.map(it => `
-    <tr>
-      <td>${it.name}</td>
-      <td>${it.soot}</td>
-      <td>${it.regen}</td>
-      <td>${it.turb}</td>
-      <td><span class="tag ${it.severity}">${mapLbl[it.severity] || it.severity}</span></td>
-    </tr>
-  `).join('');
-}
-
-function buildSampleCSV() {
-  const header = 'time,SOOT IN THE PARTICLE FILTER (g),PARTICLE FILTER PRESSURE DIFF (mbar),Particulate Filter (DPF) Regeneration in progress (0 - no regeneration, 1 - passive regeneration, 2 - active regeneration) (),Turbocharger A Turbine Inlet Temperature (℃),Turbocharger A Turbine Outlet Temperature  (℃),EGR Mass Flow Rate A (g/sec),EGR Mass Flow Rate B (g/sec)';
-  const rows = [header];
-  for (let i = 0; i < 120; i++) {
-    const secTotal = 17 * 3600 + 50 * 60 + i * 14;
-    const hh = String(Math.floor(secTotal / 3600)).padStart(2, '0');
-    const mm = String(Math.floor((secTotal % 3600) / 60)).padStart(2, '0');
-    const ss = String(secTotal % 60).padStart(2, '0');
-    const tStr = `${hh}:${mm}:${ss}.000`;
-
-    let soot, press, regen, tIn, tOut, egrA, egrB;
-    if (i < 40) {
-      soot = 19.63 + (i / 40) * 1.40;
-      press = 18 + (i % 7) * 6;
-      regen = 0;
-      tIn = 250 + (i % 8) * 24;
-      tOut = 210 + (i % 6) * 18;
-      egrA = (i % 3 === 0) ? 2.4 : 0.0;
-      egrB = 5.2 + (i % 5) * 1.6;
-    } else if (i < 75) {
-      const p = (i - 40) / 35;
-      soot = 21.03 - p * 8.1;
-      press = 32 + Math.sin(i) * 14;
-      regen = 1;
-      tIn = 515 + Math.sin(i) * 35;
-      tOut = 380 + Math.cos(i) * 25;
-      egrA = 0.0;
-      egrB = 2.6;
-    } else {
-      const p = (i - 75) / 45;
-      soot = Math.max(3.76, 12.93 - p * 9.17);
-      press = 12 + (i % 4) * 3;
-      regen = 0;
-      tIn = 240 - p * 55;
-      tOut = 215 - p * 40;
-      egrA = (i > 105) ? 2.1 : 0.2;
-      egrB = (i < 105) ? 14.0 : 4.2;
+      const lines = [`<strong>${escapeHtml(labels[idx] || ('Punct ' + idx))}</strong>`];
+      if (bands && (bands[idx] === 1 || bands[idx] === 2)) {
+        lines.push(`Regen DPF: Stare ${escapeHtml(bands[idx])}`);
+      }
+      for (const s of series) {
+        const v = s.data[idx];
+        if (v !== null && v !== undefined) {
+          lines.push(`<span style="color:${escapeHtml(s.color)}">●</span> ${escapeHtml(s.name)}: <b>${v.toFixed(2)} ${escapeHtml(s.unit)}</b>`);
+        }
+      }
+      tip.innerHTML = lines.join('<br>');
+      tip.style.display = 'block';
+      const leftPct = (idx / (n - 1)) * 100;
+      tip.style.left = leftPct > 65 ? 'auto' : `${Math.max(2, leftPct)}%`;
+      tip.style.right = leftPct > 65 ? `${Math.max(2, 100 - leftPct)}%` : 'auto';
+      tip.style.top = '8px';
     }
-    rows.push(`${tStr},${soot.toFixed(2)},${press.toFixed(0)},${regen},${tIn.toFixed(1)},${tOut.toFixed(1)},${egrA.toFixed(2)},${egrB.toFixed(2)}`);
+
+    canvas.onmousemove = e => handlePointer(e.clientX);
+    canvas.ontouchmove = e => { if (e.touches[0]) handlePointer(e.touches[0].clientX); };
+    canvas.onmouseleave = () => { tip.style.display = 'none'; drawBase(); };
+    canvas.ontouchend = () => { tip.style.display = 'none'; drawBase(); };
   }
-  return rows.join('
-');
-}
 
-$('csvInput').onchange = async e => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const text = await file.text();
-  analyzeParsed(parseCSV(text), file.name, true);
-};
-
-const dropZone = $('dropZone');
-dropZone.ondragover = e => { e.preventDefault(); dropZone.classList.add('dragover'); };
-dropZone.ondragleave = () => dropZone.classList.remove('dragover');
-dropZone.ondrop = async e => {
-  e.preventDefault();
-  dropZone.classList.remove('dragover');
-  const file = e.dataTransfer.files[0];
-  if (!file) return;
-  analyzeParsed(parseCSV(await file.text()), file.name, true);
-};
-
-$('btnDemoGood').onclick = () => {
-  analyzeParsed(parseCSV(buildSampleCSV()), 'exemplu_urban_3_76g.csv', true);
-};
-
-$('btnExportJson').onclick = () => {
-  if (!lastSession) {
-    alert('Încarcă mai întâi un fișier CSV sau un exemplu.');
-    return;
+  function saveHistoryItem(item) {
+    try {
+      const list = JSON.parse(localStorage.getItem(STORAGE_HISTORY)) || [];
+      list.unshift(item);
+      localStorage.setItem(STORAGE_HISTORY, JSON.stringify(list.slice(0, 20)));
+    } catch (e) {}
   }
-  const payload = {
-    version: '0.2.0',
-    exportedAt: new Date().toISOString(),
-    fileName: lastSession.fileName,
-    rowCount: lastSession.parsed.data.length,
-    headers: lastSession.parsed.headers,
-    sampleRows: lastSession.parsed.data.slice(0, 50)
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `duster-obd-${lastSession.fileName.replace(/\.csv$/i, '')}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-};
 
-$('btnSaveThresholds').onclick = saveThresholds;
-$('btnClearHistory').onclick = () => {
-  localStorage.removeItem(STORAGE_HISTORY);
+  function renderHistory() {
+    const body = $('historyBody');
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(STORAGE_HISTORY)) || []; } catch (e) {}
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="5" style="color:var(--muted);">Nu există sesiuni salvate încă.</td></tr>';
+      return;
+    }
+    const mapLbl = { ok: 'OK', warn: 'Atenție', crit: 'Critic' };
+    body.innerHTML = list.map(it => `
+      <tr>
+        <td>${escapeHtml(it.name)}</td>
+        <td>${escapeHtml(it.soot)}</td>
+        <td>${escapeHtml(it.regen)}</td>
+        <td>${escapeHtml(it.turb)}</td>
+        <td><span class="tag ${escapeHtml(it.severity)}">${escapeHtml(mapLbl[it.severity] || it.severity)}</span></td>
+      </tr>
+    `).join('');
+  }
+
+  function buildSampleCSV() {
+    const header = 'time,SOOT IN THE PARTICLE FILTER (g),PARTICLE FILTER PRESSURE DIFF (mbar),Particulate Filter (DPF) Regeneration in progress (0 - no regeneration, 1 - passive regeneration, 2 - active regeneration) (),Turbocharger A Turbine Inlet Temperature (℃),Turbocharger A Turbine Outlet Temperature  (℃),EGR Mass Flow Rate A (g/sec),EGR Mass Flow Rate B (g/sec)';
+    const rows = [header];
+    for (let i = 0; i < 120; i++) {
+      const secTotal = 17 * 3600 + 50 * 60 + i * 14;
+      const hh = String(Math.floor(secTotal / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((secTotal % 3600) / 60)).padStart(2, '0');
+      const ss = String(secTotal % 60).padStart(2, '0');
+      const tStr = `${hh}:${mm}:${ss}.000`;
+
+      let soot, press, regen, tIn, tOut, egrA, egrB;
+      if (i < 40) {
+        soot = 19.63 + (i / 40) * 1.40;
+        press = 18 + (i % 7) * 6;
+        regen = 0;
+        tIn = 250 + (i % 8) * 24;
+        tOut = 210 + (i % 6) * 18;
+        egrA = (i % 3 === 0) ? 2.4 : 0.0;
+        egrB = 5.2 + (i % 5) * 1.6;
+      } else if (i < 75) {
+        const p = (i - 40) / 35;
+        soot = 21.03 - p * 8.1;
+        press = 32 + Math.sin(i) * 14;
+        regen = 1;
+        tIn = 515 + Math.sin(i) * 35;
+        tOut = 380 + Math.cos(i) * 25;
+        egrA = 0.0;
+        egrB = 2.6;
+      } else {
+        const p = (i - 75) / 45;
+        soot = Math.max(3.76, 12.93 - p * 9.17);
+        press = 12 + (i % 4) * 3;
+        regen = 0;
+        tIn = 240 - p * 55;
+        tOut = 215 - p * 40;
+        egrA = (i > 105) ? 2.1 : 0.2;
+        egrB = (i < 105) ? 14.0 : 4.2;
+      }
+      rows.push(`${tStr},${soot.toFixed(2)},${press.toFixed(0)},${regen},${tIn.toFixed(1)},${tOut.toFixed(1)},${egrA.toFixed(2)},${egrB.toFixed(2)}`);
+    }
+    return rows.join('\n');
+  }
+
+  async function handleFileSelected(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      analyzeParsed(parseCSV(text), file.name, true);
+    } catch (err) {
+      setFileStatus(`Eroare la citirea fișierului "${file.name}".`, true);
+    }
+  }
+
+  $('csvInput').addEventListener('change', async e => {
+    const file = e.target.files && e.target.files[0];
+    await handleFileSelected(file);
+    e.target.value = '';
+  });
+
+  const dropZone = $('dropZone');
+  dropZone.addEventListener('dragover', e => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+  });
+  dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('dragover');
+  });
+  dropZone.addEventListener('drop', async e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    await handleFileSelected(file);
+  });
+
+  $('btnDemoGood').addEventListener('click', () => {
+    analyzeParsed(parseCSV(buildSampleCSV()), 'exemplu_urban_3_76g.csv', true);
+  });
+
+  $('btnExportJson').addEventListener('click', () => {
+    if (!lastSession) {
+      setFileStatus('Încarcă mai întâi un fișier CSV sau apasă pe butonul de exemplu.', true);
+      return;
+    }
+    const payload = {
+      version: '0.2.1',
+      exportedAt: new Date().toISOString(),
+      fileName: lastSession.fileName,
+      rowCount: lastSession.parsed.data.length,
+      headers: lastSession.parsed.headers,
+      sampleRows: lastSession.parsed.data.slice(0, 50)
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `duster-obd-${lastSession.fileName.replace(/\.csv$/i, '')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  $('btnSaveThresholds').addEventListener('click', saveThresholds);
+  $('btnClearHistory').addEventListener('click', () => {
+    try {
+      localStorage.removeItem(STORAGE_HISTORY);
+    } catch (e) {}
+    renderHistory();
+  });
+
+  applyThresholds();
   renderHistory();
-};
-
-applyThresholds();
-renderHistory();
+})();
 </script>
 </body>
 </html>
