@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="ro">
 <head>
@@ -6,7 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101923">
 <meta name="description" content="Monitorizare OBD pentru Dacia Duster 1.5 Blue dCi 4x4">
-<link rel="manifest" href="manifest.webmanifest">
 <title>Duster OBD Monitor</title>
 <style>
 :root{color-scheme:dark;--bg:#101923;--panel:#192633;--panel2:#213241;--text:#edf4f8;--muted:#9eb0bd;--line:#314554;--accent:#65d6b1;--warn:#ffc66d;--bad:#ff7f7f}
@@ -17,9 +15,9 @@ h1{font-size:21px;margin:0 0 4px}
 header p{margin:0;color:var(--muted);font-size:12px}
 main{max-width:900px;margin:auto;padding:14px 14px 90px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
-button,.filebtn{border:0;border-radius:12px;padding:12px 14px;font-weight:700;background:var(--accent);color:#082019;font-size:14px}
+button,.filebtn{border:0;border-radius:12px;padding:12px 14px;font-weight:700;background:var(--accent);color:#082019;font-size:14px;cursor:pointer}
 button.secondary,.filebtn.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
-button:disabled{opacity:.45}
+button:disabled{opacity:.45;cursor:not-allowed}
 .status{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin:12px 0;color:var(--muted);font-size:13px;line-height:1.5}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:13px;min-height:100px}
@@ -27,16 +25,11 @@ button:disabled{opacity:.45}
 .tile .value{font-size:25px;font-weight:750;margin:7px 0 2px;letter-spacing:-.5px}
 .tile .unit{font-size:12px;color:var(--muted)}
 .section{margin:22px 0 10px;font-size:16px}
-.wide{grid-column:1/-1}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .pill{font-size:11px;padding:5px 8px;border-radius:30px;background:var(--panel2);color:var(--muted)}
-.good{color:var(--accent)}
-.warning{color:var(--warn)}
-.danger{color:var(--bad)}
 .log{white-space:pre-wrap;max-height:180px;overflow:auto;background:#0b1117;border:1px solid var(--line);border-radius:12px;padding:10px;font:11px ui-monospace,monospace;color:#a8c5d5}
 input[type=file]{display:none}
-label.filebtn{display:inline-block;cursor:pointer}
-.small{font-size:12px;color:var(--muted);line-height:1.5}
+label.filebtn{display:inline-block}
 .metric-list{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .metric{background:var(--panel);padding:10px;border-radius:10px;border:1px solid var(--line)}
 .metric b{display:block;font-size:18px;margin-top:3px}
@@ -52,18 +45,18 @@ footer{color:var(--muted);font-size:11px;line-height:1.5;margin-top:24px}
 
 <main>
 <div class="actions">
-<button id="connect">Conectare adaptor BLE</button>
-<button id="disconnect" class="secondary" disabled>Deconectare</button>
+<button id="connect" type="button">Conectare adaptor BLE</button>
+<button id="disconnect" class="secondary" type="button" disabled>Deconectare</button>
 <label class="filebtn secondary" for="csv">Analizează CSV</label>
 <input id="csv" type="file" accept=".csv,text/csv">
-<button id="export" class="secondary">Export sesiune CSV</button>
+<button id="export" class="secondary" type="button">Export sesiune JSON</button>
 </div>
 
-<div class="status" id="status">Neconectat. Conectarea live necesită Chrome pe Android și un adaptor OBD Bluetooth Low Energy (BLE). Permisiunea Bluetooth se acordă la conectare.</div>
+<div class="status" id="status">Neconectat. Conectarea live necesită Chrome pe Android sau desktop (HTTPS/localhost) și un adaptor OBD Bluetooth Low Energy (BLE).</div>
 
 <div class="row">
 <h2 class="section">Parametri live</h2>
-<span class="pill" id="mode">DEMO / AȘTEAPTĂ CONECTAREA</span>
+<span class="pill" id="mode">AȘTEAPTĂ CONECTAREA</span>
 </div>
 
 <div class="grid">
@@ -90,27 +83,27 @@ footer{color:var(--muted);font-size:11px;line-height:1.5;margin-top:24px}
 <div class="tile">
 <div class="name">Presiune DPF</div>
 <div class="value" id="dpfp">—</div>
-<div class="unit">mbar · PID extins, dacă este disponibil</div>
+<div class="unit">mbar · PID extins nemapat în BLE</div>
 </div>
 <div class="tile">
 <div class="name">Funingine DPF</div>
 <div class="value" id="soot">—</div>
-<div class="unit">g · PID extins, dacă este disponibil</div>
+<div class="unit">g · PID extins nemapat în BLE</div>
 </div>
 <div class="tile">
 <div class="name">Regenerare DPF</div>
 <div class="value" id="regen">—</div>
-<div class="unit">PID extins, dacă este disponibil</div>
+<div class="unit">PID extins nemapat în BLE</div>
 </div>
 <div class="tile">
 <div class="name">Temperatură înainte DPF</div>
 <div class="value" id="exhaust">—</div>
-<div class="unit">°C · PID extins, dacă este disponibil</div>
+<div class="unit">°C · PID extins nemapat în BLE</div>
 </div>
 </div>
 
 <h2 class="section">Analiza înregistrării CSV</h2>
-<div class="status" id="analysis">Importă exportul CSV din Car Scanner pentru analiza completă a parametrilor înregistrați. Datele rămân pe telefon; nu sunt încărcate pe un server.</div>
+<div class="status" id="analysis">Importă exportul CSV din Car Scanner pentru analiza completă a parametrilor înregistrați. Datele rămân local în browser.</div>
 
 <div class="metric-list">
 <div class="metric">Înregistrări<b id="rows">—</b></div>
@@ -123,8 +116,8 @@ footer{color:var(--muted);font-size:11px;line-height:1.5;margin-top:24px}
 
 <h2 class="section">Diagnoză OBD</h2>
 <div class="actions">
-<button id="readCodes" class="secondary" disabled>Citește coduri de eroare</button>
-<button id="clearCodes" class="secondary" disabled>Șterge coduri (cu prudență)</button>
+<button id="readCodes" class="secondary" type="button" disabled>Citește coduri de eroare</button>
+<button id="clearCodes" class="secondary" type="button" disabled>Șterge coduri (cu prudență)</button>
 </div>
 <div class="status" id="dtc">Codurile DTC nu au fost citite.</div>
 
@@ -132,750 +125,163 @@ footer{color:var(--muted);font-size:11px;line-height:1.5;margin-top:24px}
 <div class="log" id="log">Aplicația este pregătită.</div>
 
 <footer>
-Versiune inițială 0.1.0. Parametrii standard OBD-II sunt citiți prin BLE atunci când adaptorul și ECU îi suportă. Parametrii Renault/Dacia extinși (DPF, funingine, presiune diferențială, SCR/NOx, EGR și temperaturi turbo) nu sunt încă mapați la comenzi ECU verificate; vor apărea doar în analiza CSV până la validarea adresării PID specifice. Nu interpreta valorile lipsă ca valori zero. Nu folosi aplicația pentru a comanda regenerări sau a șterge erori fără diagnostic.
+Versiune 0.1.1 corectată. Parametrii standard OBD-II se citesc prin BLE când adaptorul și ECU îi suportă. Parametrii Renault/Dacia extinși (DPF, funingine, presiune diferențială, EGR, temperaturi) apar în analiza CSV. Nu interpreta valorile lipsă ca zero.
 </footer>
 </main>
 
 <script>
-const $=id=>document.getElementById(id);
+const $ = id => document.getElementById(id);
 
-let device,server,tx,rx,rxChar,txChar;
-let connected=false;
-let logs=[];
-let rows=[];
-let latest={};
+let device, server, txChar, rxChar;
+let connected = false;
+let logs = [];
+let rows = [];
+let latest = {};
+let rxBuffer = '';
+let pendingResolve = null;
+let pollTimer = null;
 
-function log(s){
-  let t=new Date().toLocaleTimeString();
-  $('log').textContent=(t+' '+s+'\n'+$('log').textContent).slice(0,5000);
+function log(s) {
+  const t = new Date().toLocaleTimeString();
+  const entry = `${t} ${s}`;
+  logs.unshift(entry);
+  if (logs.length > 300) logs.pop();
+  $('log').textContent = logs.join('\n').slice(0, 8000);
 }
 
-function status(s){
-  $('status').textContent=s;
+function status(s) {
+  $('status').textContent = s;
 }
 
-function set(id,v){
-  $(id).textContent=v??'—';
+function setVal(id, v) {
+  $(id).textContent = (v === null || v === undefined || v === '') ? '—' : v;
 }
 
-function parseHex(s){
-  return (s.match(/[0-9A-Fa-f]{2}/g)||[]).map(x=>parseInt(x,16));
+function parseHexBytes(hexStr) {
+  const pairs = hexStr.match(/[0-9A-Fa-f]{2}/g) || [];
+  return pairs.map(x => parseInt(x, 16));
 }
 
-function decode(pid,b){
-  if(pid==='010C'&&b.length>=2)return ((b[0]*256+b[1])/4).toFixed(0);
-  if(pid==='010D'&&b.length>=1)return String(b[0]);
-  if(pid==='0105'&&b.length>=1)return String(b[0]-40);
-  if(pid==='0104'&&b.length>=1)return (b[0]*100/255).toFixed(1);
+function decode(pid, b) {
+  if (pid === '010C' && b.length >= 2) return ((b[0] * 256 + b[1]) / 4).toFixed(0);
+  if (pid === '010D' && b.length >= 1) return String(b[0]);
+  if (pid === '0105' && b.length >= 1) return String(b[0] - 40);
+  if (pid === '0104' && b.length >= 1) return (b[0] * 100 / 255).toFixed(1);
   return null;
 }
 
-function updatePid(pid,val){
-  if(val===null)return;
-  let map={'010C':'rpm','010D':'speed','0105':'coolant','0104':'load'};
-  set(map[pid],val);
-  latest[pid]=val;
+function updatePid(pid, val) {
+  if (val === null) return;
+  const map = { '010C': 'rpm', '010D': 'speed', '0105': 'coolant', '0104': 'load' };
+  if (map[pid]) {
+    setVal(map[pid], val);
+    latest[pid] = val;
+  }
 }
 
-async function connect(){
-  if(!navigator.bluetooth){
-    status('Web Bluetooth indisponibil. Deschide aplicația în Chrome pe Android, printr-o adresă HTTPS.');
+async function writeBlePayload(characteristic, data) {
+  if (characteristic.properties.writeWithoutResponse && typeof characteristic.writeValueWithoutResponse === 'function') {
+    await characteristic.writeValueWithoutResponse(data);
+  } else if (typeof characteristic.writeValueWithResponse === 'function') {
+    await characteristic.writeValueWithResponse(data);
+  } else {
+    await characteristic.writeValue(data);
+  }
+}
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    status('Web Bluetooth indisponibil. Folosește Chrome pe Android sau desktop prin HTTPS / localhost.');
     return;
   }
 
-  try{
-    device=await navigator.bluetooth.requestDevice({
-      acceptAllDevices:true,
-      optionalServices:[0xffe0,0x180f,0x1234,'6e400001-b5a3-f393-e0a9-e50e24dcca9e']
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [0xffe0, 0xfff0, 0x180f, '6e400001-b5a3-f393-e0a9-e50e24dcca9e']
     });
 
-    device.addEventListener('gattserverdisconnected',()=>{
-      connected=false;
-      $('disconnect').disabled=true;
-      $('readCodes').disabled=true;
-      $('clearCodes').disabled=true;
-      $('mode').textContent='DECONECTAT';
+    device.addEventListener('gattserverdisconnected', () => {
+      connected = false;
+      txChar = null;
+      rxChar = null;
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      $('disconnect').disabled = true;
+      $('readCodes').disabled = true;
+      $('clearCodes').disabled = true;
+      $('mode').textContent = 'DECONECTAT';
       status('Adaptor deconectat.');
       log('GATT disconnected');
     });
 
-    server=await device.gatt.connect();
-    let services=await server.getPrimaryServices();
-    let found=false;
+    server = await device.gatt.connect();
+    const services = await server.getPrimaryServices();
+    let pairedTx = null;
+    let pairedRx = null;
 
-    for(const svc of services){
-      let chars=await svc.getCharacteristics();
+    for (const svc of services) {
+      const chars = await svc.getCharacteristics();
+      let svcTx = null;
+      let svcRx = null;
 
-      for(const c of chars){
-        if(c.properties.write||c.properties.writeWithoutResponse)txChar=c;
-
-        if(c.properties.notify||c.properties.indicate){
-          rxChar=c;
-          try{
-            await c.startNotifications();
-            c.addEventListener('characteristicvaluechanged',onNotify);
-          }catch(e){}
-        }
+      for (const c of chars) {
+        if (!svcTx && (c.properties.write || c.properties.writeWithoutResponse)) svcTx = c;
+        if (!svcRx && (c.properties.notify || c.properties.indicate)) svcRx = c;
       }
 
-      if(txChar&&rxChar){
-        found=true;
+      if (svcTx && svcRx) {
+        pairedTx = svcTx;
+        pairedRx = svcRx;
         break;
       }
     }
 
-    if(!found)throw new Error('Nu am găsit caracteristici BLE pentru transmitere și recepție. Adaptorul poate folosi un protocol BLE proprietar.');
+    if (!pairedTx || !pairedRx) {
+      throw new Error('Nu am găsit o pereche TX/RX compatibilă într-un serviciu BLE.');
+    }
 
-    connected=true;
-    $('disconnect').disabled=false;
-    $('readCodes').disabled=false;
-    $('clearCodes').disabled=false;
-    $('mode').textContent='CONECTAT BLE';
-    status('Conectat la '+device.name+'. Inițializez ELM327…');
-    log('Conectat '+device.name);
+    txChar = pairedTx;
+    rxChar = pairedRx;
+    await rxChar.startNotifications();
+    rxChar.addEventListener('characteristicvaluechanged', onNotify);
 
-    await command('ATZ',1200);
+    connected = true;
+    $('disconnect').disabled = false;
+    $('readCodes').disabled = false;
+    $('clearCodes').disabled = false;
+    $('mode').textContent = 'CONECTAT BLE';
+    status(`Conectat la ${device.name || 'adaptor BLE'}. Inițializez ELM327…`);
+    log(`Conectat la ${device.name || 'adaptor BLE'}`);
+
+    await command('ATZ', 1200);
     await command('ATE0');
     await command('ATL0');
     await command('ATS0');
     await command('ATH0');
     await command('ATSP0');
 
-    for(const p of ['010C','010D','0105','0104']){
+    for (const p of ['010C', '010D', '0105', '0104']) {
       await poll(p);
     }
 
-    status('Conectat. Se citesc parametrii OBD-II standard. PID-urile extinse Dacia nu sunt încă mapate.');
-    setIntervalSafePoll();
-
-  }catch(e){
-    status('Conectarea nu a reușit: '+e.message);
-    log('EROARE '+e.message);
-    try{
-      if(device?.gatt?.connected)device.gatt.disconnect();
-    }catch(_){}
+    status('Conectat. Se citesc parametrii OBD-II standard.');
+    startSafePoll();
+  } catch (e) {
+    status('Conectarea nu a reușit: ' + e.message);
+    log('EROARE ' + e.message);
+    try {
+      if (device?.gatt?.connected) device.gatt.disconnect();
+    } catch (_) {}
   }
 }
 
-let pollTimer;
-
-function setIntervalSafePoll(){
-  if(pollTimer)clearInterval(pollTimer);
-
-  pollTimer=setInterval(async()=>{
-    if(!connected)return;
-
-    for(const p of ['010C','010D','0105','0104']){
-      try{
+function startSafePoll() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    if (!connected) return;
+    for (const p of ['010C', '010D', '0105', '0104']) {
+      try {
         await poll(p);
-      }catch(e){
-        log('Citire '+p+': '+e.message);
+      } catch (e) {
+        log(`Citire ${p}: ${e.message}`);
       }
-    }
-  },1500);
-}
-
-function onNotify(e){
-  let s=new TextDecoder().decode(e.target.value);
-  rx=(rx||'')+s;
-
-  if(rx.includes('>')){
-    let part=rx;
-    rx='';
-
-    if(window.pendingResolve){
-      window.pendingResolve(part);
-      window.pendingResolve=null;
-    }
-  }
-}
-
-async function command(cmd,timeout=900){
-  if(!connected&&cmd!=='ATZ')throw new Error('Neconectat');
-
-  rx='';
-  let enc=new TextEncoder().encode(cmd+'\r');
-  await txChar.writeValue(enc);
-
-  return await new Promise(resolve=>{
-    let done=false;
-
-    window.pendingResolve=x=>{
-      if(done)return;
-      done=true;
-      resolve(x);
-    };
-
-    setTimeout(()=>{
-      if(!done){
-        done=true;
-        window.pendingResolve=null;
-        resolve(rx||'TIMEOUT');
-      }
-    },timeout);
-  });
-}
-
-async function poll(pid){
-  let r=await command(pid);
-  let hex=r.replace(/[^0-9A-Fa-f]/g,'').toUpperCase();
-  let marker='41'+pid.slice(2);
-  let i=hex.indexOf(marker);
-
-  if(i<0){
-    log(pid+' '+r.trim());
-    return;
-  }
-
-  let bytes=parseHex(hex.slice(i+4));
-  let v=decode(pid,bytes);
-  updatePid(pid,v);
-}
-
-$('connect').onclick=connect;
-
-$('disconnect').onclick=()=>{
-  if(device?.gatt?.connected)device.gatt.disconnect();
-};
-
-$('readCodes').onclick=async()=>{
-  try{
-    let r=await command('03',2500);
-    $('dtc').textContent='Răspuns ECU: '+r;
-    log('DTC '+r);
-  }catch(e){
-    $('dtc').textContent=e.message;
-  }
-};
-
-$('clearCodes').onclick=async()=>{
-  if(!confirm('Ștergerea codurilor poate elimina informații utile diagnosticului. Continui?'))return;
-
-  try{
-    $('dtc').textContent='Răspuns ECU: '+await command('04',2500);
-  }catch(e){
-    $('dtc').textContent=e.message;
-  }
-};
-
-/* PARSARE CSV */
-
-function detectDelimiter(text){
-  let first=text.replace(/^\uFEFF/,'').split(/\r?\n/).find(x=>x.trim())||'';
-  let candidates=[',',';','\t'];
-  let best=',';
-  let max=-1;
-
-  for(const delimiter of candidates){
-    let count=0;
-    let quoted=false;
-
-    for(let i=0;i<first.length;i++){
-      const c=first[i];
-
-      if(c==='"'){
-        if(quoted&&first[i+1]==='"'){
-          i++;
-        }else{
-          quoted=!quoted;
-        }
-      }else if(c===delimiter&&!quoted){
-        count++;
-      }
-    }
-
-    if(count>max){
-      max=count;
-      best=delimiter;
-    }
-  }
-
-  return best;
-}
-
-function parseCSV(text){
-  text=String(text||'').replace(/^\uFEFF/,'');
-  const delimiter=detectDelimiter(text);
-
-  const table=[];
-  let row=[];
-  let value='';
-  let quoted=false;
-
-  for(let i=0;i<text.length;i++){
-    const c=text[i];
-
-    if(c==='"'){
-      if(quoted&&text[i+1]==='"'){
-        value+='"';
-        i++;
-      }else{
-        quoted=!quoted;
-      }
-    }else if(c===delimiter&&!quoted){
-      row.push(value);
-      value='';
-    }else if((c==='\n'||c==='\r')&&!quoted){
-      if(c==='\r'&&text[i+1]==='\n')i++;
-
-      row.push(value);
-
-      if(row.some(x=>String(x).trim()!=='')){
-        table.push(row);
-      }
-
-      row=[];
-      value='';
-    }else{
-      value+=c;
-    }
-  }
-
-  if(value.length||row.length){
-    row.push(value);
-    if(row.some(x=>String(x).trim()!=='')){
-      table.push(row);
-    }
-  }
-
-  if(table.length<2){
-    return {headers:[],data:[],delimiter};
-  }
-
-  const headers=table[0].map(x=>String(x).trim());
-
-  const data=table.slice(1).map(values=>{
-    const obj={};
-
-    headers.forEach((header,index)=>{
-      obj[header]=values[index]??'';
-    });
-
-    return obj;
-  });
-
-  return {headers,data,delimiter};
-}
-
-function num(value){
-  if(value===null||value===undefined)return null;
-
-  let s=String(value).trim();
-
-  if(!s||s==='—'||s==='-')return null;
-
-  s=s.replace(/\s/g,'');
-
-  if(s.includes(',')&&s.includes('.')){
-    if(s.lastIndexOf(',')>s.lastIndexOf('.')){
-      s=s.replace(/\./g,'').replace(',','.');
-    }else{
-      s=s.replace(/,/g,'');
-    }
-  }else if(s.includes(',')){
-    s=s.replace(',','.');
-  }
-
-  const n=Number(s);
-  return Number.isFinite(n)?n:null;
-}
-
-function normalizeHeader(value){
-  return String(value||'')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g,'')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g,' ')
-    .trim();
-}
-
-function findColumn(headers,parts){
-  const normalized=headers.map(h=>({
-    original:h,
-    value:normalizeHeader(h)
-  }));
-
-  for(const part of parts){
-    const target=normalizeHeader(part);
-    const found=normalized.find(h=>h.value.includes(target));
-
-    if(found)return found.original;
-  }
-
-  return null;
-}
-
-/* INTERPRETAREA TIMPULUI */
-
-function parseClock(value){
-  if(value===null||value===undefined)return null;
-
-  const s=String(value).trim();
-  const match=s.match(/(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?/);
-
-  if(!match)return null;
-
-  const hours=Number(match[1]);
-  const minutes=Number(match[2]);
-  const seconds=Number(match[3]);
-  const fraction=match[4]?'0.'+match[4]:0;
-
-  if(hours>23||minutes>59||seconds>59)return null;
-
-  return hours*3600+minutes*60+seconds+Number(fraction);
-}
-
-function formatSeconds(value){
-  if(!Number.isFinite(value)||value<0)return '—';
-
-  const total=Math.round(value);
-  const hours=Math.floor(total/3600);
-  const minutes=Math.floor((total%3600)/60);
-  const seconds=total%60;
-
-  if(hours>0)return hours+' h '+minutes+' min '+seconds+' sec';
-  if(minutes>0)return minutes+' min '+seconds+' sec';
-
-  return seconds+' sec';
-}
-
-function getMin(values){
-  return values.length?Math.min(...values):null;
-}
-
-function getMax(values){
-  return values.length?Math.max(...values):null;
-}
-
-function formatValue(value){
-  return value===null?'—':value.toFixed(2);
-}
-
-/* ANALIZA CSV */
-
-function analyzeCSV(text){
-  const parsed=parseCSV(text);
-  const headers=parsed.headers;
-  const data=parsed.data;
-
-  if(!data.length||!headers.length){
-    $('analysis').textContent='CSV gol, invalid sau fără rânduri de date.';
-    return;
-  }
-
-  const kS=findColumn(headers,[
-    'SOOT IN THE PARTICLE FILTER',
-    'SOOT PARTICLE FILTER',
-    'DPF SOOT'
-  ]);
-
-  const kP=findColumn(headers,[
-    'PARTICLE FILTER PRESSURE DIFF',
-    'DPF DIFFERENTIAL PRESSURE'
-  ]);
-
-  const kR=findColumn(headers,[
-    'Particulate Filter DPF Regeneration in progress',
-    'DPF Regeneration in progress'
-  ]);
-
-  const kC=findColumn(headers,[
-    'Engine coolant temperature',
-    'Coolant temperature'
-  ]);
-
-  const kT=findColumn(headers,['time']);
-
-  const vals=key=>{
-    if(!key)return [];
-
-    return data
-      .map(row=>num(row[key]))
-      .filter(value=>value!==null);
-  };
-
-  const soot=vals(kS);
-  const press=vals(kP);
-  const cool=vals(kC);
-  const regen=vals(kR);
-
-  let clockValues=[];
-  let durationSeconds=null;
-
-  if(kT){
-    clockValues=data.map(row=>parseClock(row[kT]));
-    const valid=clockValues.filter(v=>v!==null);
-
-    if(valid.length>1){
-      let first=valid[0];
-      let last=valid[valid.length-1];
-
-      if(last<first)last+=86400;
-
-      durationSeconds=last-first;
-    }
-  }
-
-  /* Corectarea trecerii peste miezul nopții */
-
-  let elapsed=[];
-
-  if(kT){
-    let dayOffset=0;
-    let previous=null;
-
-    for(let i=0;i<clockValues.length;i++){
-      let current=clockValues[i];
-
-      if(current===null){
-        elapsed.push(null);
-        continue;
-      }
-
-      if(previous!==null&&current<previous){
-        if(previous-current>12*3600){
-          dayOffset+=86400;
-        }
-      }
-
-      elapsed.push(current+dayOffset);
-      previous=current;
-    }
-  }
-
-  /* Intervalele dintre înregistrări */
-
-  let intervals=[];
-
-  for(let i=0;i<elapsed.length-1;i++){
-    const a=elapsed[i];
-    const b=elapsed[i+1];
-
-    if(a===null||b===null)continue;
-
-    const diff=b-a;
-
-    if(diff>0&&diff<3600)intervals.push(diff);
-  }
-
-  /* Mediana intervalelor */
-
-  let sortedIntervals=[...intervals].sort((a,b)=>a-b);
-  let medianInterval=null;
-
-  if(sortedIntervals.length){
-    const middle=Math.floor(sortedIntervals.length/2);
-
-    medianInterval=sortedIntervals.length%2
-      ?sortedIntervals[middle]
-      :(sortedIntervals[middle-1]+sortedIntervals[middle])/2;
-  }
-
-  /* Estimarea timpului de regenerare */
-
-  let passiveSeconds=0;
-  let activeSeconds=0;
-  let passiveRows=0;
-  let activeRows=0;
-  let creditedIntervals=0;
-
-  if(kR&&elapsed.length===data.length){
-    for(let i=0;i<data.length-1;i++){
-      const state=num(data[i][kR]);
-      const a=elapsed[i];
-      const b=elapsed[i+1];
-
-      if(state===null||a===null||b===null)continue;
-
-      let diff=b-a;
-
-      if(diff<=0)continue;
-
-      if(medianInterval!==null){
-        diff=Math.min(diff,medianInterval*2);
-      }
-
-      if(state===1){
-        passiveSeconds+=diff;
-        passiveRows++;
-        creditedIntervals++;
-      }else if(state===2){
-        activeSeconds+=diff;
-        activeRows++;
-        creditedIntervals++;
-      }
-    }
-  }
-
-  const totalRegenSeconds=passiveSeconds+activeSeconds;
-
-  /* Afișarea rezultatelor */
-
-  set('rows',data.length.toLocaleString('ro-RO'));
-
-  set(
-    'duration',
-    durationSeconds===null?'—':formatSeconds(durationSeconds)
-  );
-
-  set(
-    'sootrange',
-    formatValue(getMin(soot))+' / '+formatValue(getMax(soot))+' g'
-  );
-
-  set(
-    'pressrange',
-    formatValue(getMin(press))+' / '+formatValue(getMax(press))+' mbar'
-  );
-
-  set(
-    'coolrange',
-    formatValue(getMin(cool))+' / '+formatValue(getMax(cool))+' °C'
-  );
-
-  set(
-    'regentime',
-    kR&&creditedIntervals
-      ?formatSeconds(totalRegenSeconds)
-      :'—'
-  );
-
-  /* Raportul textual */
-
-  let notes=[];
-
-  notes.push(
-    'Fișier analizat: '+data.length.toLocaleString('ro-RO')+
-    ' înregistrări și '+headers.length+' coloane.'
-  );
-
-  notes.push(
-    'Separator CSV detectat: '+
-    (parsed.delimiter==='\t'?'TAB':parsed.delimiter)
-  );
-
-  if(kS&&soot.length){
-    notes.push(
-      'Funingine DPF: minim '+formatValue(getMin(soot))+
-      ' g, maxim '+formatValue(getMax(soot))+
-      ' g, prima valoare validă '+formatValue(soot[0])+
-      ' g, ultima valoare validă '+formatValue(soot[soot.length-1])+' g.'
-    );
-  }else{
-    notes.push('Coloana pentru funinginea DPF nu a fost identificată.');
-  }
-
-  if(kP&&press.length){
-    notes.push(
-      'Presiune diferențială DPF: minim '+
-      formatValue(getMin(press))+' mbar, maxim '+
-      formatValue(getMax(press))+' mbar.'
-    );
-  }else{
-    notes.push('Coloana pentru presiunea diferențială DPF nu a fost identificată.');
-  }
-
-  if(kC&&cool.length){
-    notes.push(
-      'Temperatura lichidului de răcire: minim '+
-      formatValue(getMin(cool))+' °C, maxim '+
-      formatValue(getMax(cool))+' °C.'
-    );
-  }
-
-  if(kR&&regen.length){
-    const count0=regen.filter(x=>x===0).length;
-    const count1=regen.filter(x=>x===1).length;
-    const count2=regen.filter(x=>x===2).length;
-
-    notes.push(
-      'Stări regenerare: 0 = '+count0+
-      ' înregistrări; 1 = '+count1+
-      ' înregistrări; 2 = '+count2+' înregistrări.'
-    );
-
-    notes.push(
-      'Timp estimat regenerare pasivă: '+formatSeconds(passiveSeconds)+
-      '. Timp estimat regenerare activă: '+formatSeconds(activeSeconds)+'.'
-    );
-
-    notes.push(
-      'În fișierul tău, starea 1 este descrisă ca regenerare pasivă, iar starea 2 ca regenerare activă.'
-    );
-
-    notes.push(
-      'Timpul de regenerare este estimat din intervalele dintre înregistrări. Intervalele foarte mari sunt limitate pentru a nu supraestima durata.'
-    );
-  }else{
-    notes.push('Coloana pentru starea regenerării DPF nu a fost identificată.');
-  }
-
-  if(!kT){
-    notes.push('Nu a fost identificată coloana time; durata și timpul regenerării nu pot fi calculate.');
-  }
-
-  notes.push(
-    'Rezultatele descriu strict valorile din CSV. Nu reprezintă singure un diagnostic și nu confirmă starea fizică a filtrului.'
-  );
-
-  $('analysis').textContent=notes.join('\n\n');
-
-  rows=data;
-
-  log(
-    'CSV analizat: '+data.length+
-    ' rânduri; '+headers.length+
-    ' coloane; separator '+JSON.stringify(parsed.delimiter)
-  );
-}
-
-$('csv').onchange=async e=>{
-  const file=e.target.files[0];
-
-  if(!file)return;
-
-  try{
-    const text=await file.text();
-    analyzeCSV(text);
-  }catch(error){
-    $('analysis').textContent='Eroare la citirea fișierului CSV: '+error.message;
-    log('Eroare CSV: '+error.message);
-  }
-};
-
-/* EXPORT */
-
-$('export').onclick=()=>{
-  const content={
-    created:new Date().toISOString(),
-    latest,
-    logs,
-    csvRows:rows.length
-  };
-
-  const blob=new Blob(
-    [JSON.stringify(content,null,2)],
-    {type:'application/json'}
-  );
-
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement('a');
-
-  a.href=url;
-  a.download='duster-obd-sesiune.json';
-  a.click();
-
-  URL.revokeObjectURL(url);
-};
-
-/* SERVICE WORKER */
-
-if('serviceWorker'in navigator){
-  window.addEventListener('load',()=>{
-    navigator.serviceWorker.register('./sw.js')
-      .catch(e=>log('Service worker: '+e.message));
-  });
-}
-</script>
-</body>
-</html>
