@@ -1,0 +1,10 @@
+{
+  "name": "Duster OBD Monitor",
+  "short_name": "Duster OBD",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#101923",
+  "theme_color": "#101923",
+  "lang": "ro",
+  "icons": []
+}

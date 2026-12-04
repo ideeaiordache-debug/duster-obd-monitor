@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101923"><meta name="description" content="Monitorizare OBD pentru Dacia Duster 1.5 Blue dCi 4x4">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Duster OBD Monitor</title>
+<style>
+:root{color-scheme:dark;--bg:#101923;--panel:#192633;--panel2:#213241;--text:#edf4f8;--muted:#9eb0bd;--line:#314554;--accent:#65d6b1;--warn:#ffc66d;--bad:#ff7f7f}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#101923,#0c131b);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:22px 18px 14px;position:sticky;top:0;background:#101923ed;backdrop-filter:blur(12px);z-index:5;border-bottom:1px solid var(--line)}
+h1{font-size:21px;margin:0 0 4px}header p{margin:0;color:var(--muted);font-size:12px}
+main{max-width:900px;margin:auto;padding:14px 14px 90px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+button,.filebtn{border:0;border-radius:12px;padding:12px 14px;font-weight:700;background:var(--accent);color:#082019;font-size:14px}
+button.secondary,.filebtn.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+button:disabled{opacity:.45}
+.status{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin:12px 0;color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:13px;min-height:100px}
+.tile .name{color:var(--muted);font-size:12px}.tile .value{font-size:25px;font-weight:750;margin:7px 0 2px;letter-spacing:-.5px}.tile .unit{font-size:12px;color:var(--muted)}
+.section{margin:22px 0 10px;font-size:16px}.wide{grid-column:1/-1}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.pill{font-size:11px;padding:5px 8px;border-radius:30px;background:var(--panel2);color:var(--muted)}
+.good{color:var(--accent)}.warning{color:var(--warn)}.danger{color:var(--bad)}
+.log{white-space:pre-wrap;max-height:180px;overflow:auto;background:#0b1117;border:1px solid var(--line);border-radius:12px;padding:10px;font:11px ui-monospace,monospace;color:#a8c5d5}
+input[type=file]{display:none}label.filebtn{display:inline-block;cursor:pointer}
+.small{font-size:12px;color:var(--muted);line-height:1.5}.metric-list{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metric{background:var(--panel);padding:10px;border-radius:10px;border:1px solid var(--line)}.metric b{display:block;font-size:18px;margin-top:3px}
+footer{color:var(--muted);font-size:11px;line-height:1.5;margin-top:24px}
+@media(min-width:650px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.metric-list{grid-template-columns:repeat(3,1fr)}}
+</style></head>
+<body>
+<header><h1>DUSTER OBD MONITOR</h1><p>Dacia Duster 1.5 Blue dCi 115 4×4 · monitor local</p></header>
+<main>
+<div class="actions">
+<button id="connect">Conectare adaptor BLE</button>
+<button id="disconnect" class="secondary" disabled>Deconectare</button>
+<label class="filebtn secondary" for="csv">Analizează CSV</label><input id="csv" type="file" accept=".csv,text/csv">
+<button id="export" class="secondary">Export sesiune CSV</button>
+</div>
+<div class="status" id="status">Neconectat. Conectarea live necesită Chrome pe Android și un adaptor OBD Bluetooth Low Energy (BLE). Permisiunea Bluetooth se acordă la conectare.</div>
+<div class="row"><h2 class="section">Parametri live</h2><span class="pill" id="mode">DEMO / AȘTEAPTĂ CONECTAREA</span></div>
+<div class="grid">
+<div class="tile"><div class="name">Turație motor</div><div class="value" id="rpm">—</div><div class="unit">rpm</div></div>
+<div class="tile"><div class="name">Viteză</div><div class="value" id="speed">—</div><div class="unit">km/h</div></div>
+<div class="tile"><div class="name">Lichid răcire</div><div class="value" id="coolant">—</div><div class="unit">°C</div></div>
+<div class="tile"><div class="name">Sarcină motor</div><div class="value" id="load">—</div><div class="unit">%</div></div>
+<div class="tile"><div class="name">Presiune DPF</div><div class="value" id="dpfp">—</div><div class="unit">mbar · PID extins, dacă este disponibil</div></div>
+<div class="tile"><div class="name">Funingine DPF</div><div class="value" id="soot">—</div><div class="unit">g · PID extins, dacă este disponibil</div></div>
+<div class="tile"><div class="name">Regenerare DPF</div><div class="value" id="regen">—</div><div class="unit">PID extins, dacă este disponibil</div></div>
+<div class="tile"><div class="name">Temperatură înainte DPF</div><div class="value" id="exhaust">—</div><div class="unit">°C · PID extins, dacă este disponibil</div></div>
+</div>
+<h2 class="section">Analiza înregistrării CSV</h2>
+<div class="status" id="analysis">Importă exportul CSV din Car Scanner pentru analiza completă a parametrilor înregistrați. Datele rămân pe telefon; nu sunt încărcate pe un server.</div>
+<div class="metric-list">
+<div class="metric">Înregistrări<b id="rows">—</b></div><div class="metric">Durată<b id="duration">—</b></div><div class="metric">Funingine min/max<b id="sootrange">—</b></div>
+<div class="metric">Presiune DPF min/max<b id="pressrange">—</b></div><div class="metric">Timp regenerare<b id="regentime">—</b></div><div class="metric">Temperatură lichid<b id="coolrange">—</b></div>
+</div>
+<h2 class="section">Diagnoză OBD</h2>
+<div class="actions"><button id="readCodes" class="secondary" disabled>Citește coduri de eroare</button><button id="clearCodes" class="secondary" disabled>Șterge coduri (cu prudență)</button></div>
+<div class="status" id="dtc">Codurile DTC nu au fost citite.</div>
+<h2 class="section">Jurnal adaptor</h2><div class="log" id="log">Aplicația este pregătită.</div>
+<footer>Versiune inițială 0.1.0. Parametrii standard OBD-II sunt citiți prin BLE atunci când adaptorul și ECU îi suportă. Parametrii Renault/Dacia extinși (DPF, funingine, presiune diferențială, SCR/NOx, EGR și temperaturi turbo) nu sunt încă mapați la comenzi ECU verificate; vor apărea doar în analiza CSV până la validarea adresării PID specifice. Nu interpreta valorile lipsă ca valori zero. Nu folosi aplicația pentru a comanda regenerări sau a șterge erori fără diagnostic.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);let device,server,tx,rx,rxChar,txChar,connected=false,logs=[],rows=[],latest={};
+function log(s){let t=new Date().toLocaleTimeString();$('log').textContent=(t+' '+s+'\n'+$('log').textContent).slice(0,5000)}
+function status(s){$('status').textContent=s}
+function set(id,v){$(id).textContent=v??'—'}
+function parseHex(s){return (s.match(/[0-9A-Fa-f]{2}/g)||[]).map(x=>parseInt(x,16))}
+function decode(pid,b){
+ if(pid==='010C'&&b.length>=2)return ((b[0]*256+b[1])/4).toFixed(0);
+ if(pid==='010D'&&b.length>=1)return String(b[0]);
+ if(pid==='0105'&&b.length>=1)return String(b[0]-40);
+ if(pid==='0104'&&b.length>=1)return (b[0]*100/255).toFixed(1);
+ return null;
+}
+function updatePid(pid,val){if(val===null)return;let map={'010C':'rpm','010D':'speed','0105':'coolant','0104':'load'};set(map[pid],val);latest[pid]=val}
+function serviceFor(g){return g.getPrimaryService(g);}
+async function connect(){
+ if(!navigator.bluetooth){status('Web Bluetooth indisponibil. Deschide aplicația în Chrome pe Android, printr-o adresă HTTPS.');return}
+ try{
+ device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0xffe0,0x180f,0x1234,'6e400001-b5a3-f393-e0a9-e50e24dcca9e']});
+ device.addEventListener('gattserverdisconnected',()=>{connected=false;$('disconnect').disabled=true;$('readCodes').disabled=true;$('clearCodes').disabled=true;$('mode').textContent='DECONECTAT';status('Adaptor deconectat.');log('GATT disconnected')});
+ server=await device.gatt.connect();
+ let services=await server.getPrimaryServices();let found=false;
+ for(const svc of services){
+  let chars=await svc.getCharacteristics();
+  for(const c of chars){if(c.properties.write||c.properties.writeWithoutResponse)txChar=c;if(c.properties.notify||c.properties.indicate){rxChar=c;try{await c.startNotifications();c.addEventListener('characteristicvaluechanged',onNotify)}catch(e){}}}
+  if(txChar&&rxChar){found=true;break}
+ }
+ if(!found)throw new Error('Nu am găsit caracteristici BLE pentru transmitere și recepție. Adaptorul poate folosi un protocol BLE proprietar.');
+ connected=true;$('disconnect').disabled=false;$('readCodes').disabled=false;$('clearCodes').disabled=false;$('mode').textContent='CONECTAT BLE';status('Conectat la '+device.name+'. Inițializez ELM327…');log('Conectat '+device.name);
+ await command('ATZ',1200);await command('ATE0');await command('ATL0');await command('ATS0');await command('ATH0');await command('ATSP0');
+ for(const p of ['010C','010D','0105','0104'])await poll(p);
+ status('Conectat. Se citesc parametrii OBD-II standard. PID-urile extinse Dacia nu sunt încă mapate.');setIntervalSafePoll();
+ }catch(e){status('Conectarea nu a reușit: '+e.message);log('EROARE '+e.message);try{if(device?.gatt?.connected)device.gatt.disconnect()}catch(_){}}
+}
+let pollTimer;
+function setIntervalSafePoll(){if(pollTimer)clearInterval(pollTimer);pollTimer=setInterval(async()=>{if(!connected)return;for(const p of ['010C','010D','0105','0104']){try{await poll(p)}catch(e){log('Citire '+p+': '+e.message)}}},1500)}
+function onNotify(e){let s=new TextDecoder().decode(e.target.value);rx=(rx||'')+s;if(rx.includes('>')){let part=rx;rx='';if(window.pendingResolve){window.pendingResolve(part);window.pendingResolve=null}}}
+async function command(cmd,timeout=900){
+ if(!connected&&cmd!=='ATZ')throw new Error('Neconectat');
+ rx='';let enc=new TextEncoder().encode(cmd+'\r');await txChar.writeValue(enc);
+ return await new Promise(resolve=>{let done=false;window.pendingResolve=x=>{if(done)return;done=true;resolve(x)};setTimeout(()=>{if(!done){done=true;window.pendingResolve=null;resolve(rx||'TIMEOUT')}},timeout)});
+}
+async function poll(pid){let r=await command(pid);let hex=r.replace(/[^0-9A-Fa-f]/g,'').toUpperCase();let marker='41'+pid.slice(2);let i=hex.indexOf(marker);if(i<0){log(pid+' '+r.trim());return}let bytes=parseHex(hex.slice(i+4));let v=decode(pid,bytes);updatePid(pid,v)}
+$('connect').onclick=connect;
+$('disconnect').onclick=()=>{if(device?.gatt?.connected)device.gatt.disconnect()};
+$('readCodes').onclick=async()=>{try{let r=await command('03',2500);$('dtc').textContent='Răspuns ECU: '+r;log('DTC '+r)}catch(e){$('dtc').textContent=e.message}};
+$('clearCodes').onclick=async()=>{if(!confirm('Ștergerea codurilor poate elimina informații utile diagnosticului. Continui?'))return;try{$('dtc').textContent='Răspuns ECU: '+await command('04',2500)}catch(e){$('dtc').textContent=e.message}};
+$('csv').onchange=async e=>{let f=e.target.files[0];if(!f)return;let txt=await f.text();analyzeCSV(txt);};
+function parseCSV(text){let lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(Boolean);let parseLine=l=>{let a=[],v='',q=false;for(let i=0;i<l.length;i++){let c=l[i];if(c==='"'&&l[i+1]==='"'){v+='"';i++}else if(c==='"')q=!q;else if(c===','&&!q){a.push(v);v=''}else v+=c}a.push(v);return a};let h=parseLine(lines[0]);return lines.slice(1).map(l=>{let a=parseLine(l),o={};h.forEach((k,i)=>o[k]=a[i]);return o})}
+function num(v){let n=Number(String(v??'').replace(',','.'));return Number.isFinite(n)?n:null}
+function analyzeCSV(text){
+ let data=parseCSV(text);if(!data.length){$('analysis').textContent='CSV gol sau invalid.';return}
+ let keys=Object.keys(data[0]);let find=(s)=>keys.find(k=>k.toLowerCase().includes(s.toLowerCase()));
+ let kS=find('SOOT IN THE PARTICLE FILTER'),kP=find('PARTICLE FILTER PRESSURE DIFF'),kR=find('DPF) Regeneration in progress'),kC=find('Engine coolant temperature'),kT=find('time');
+ const vals=k=>data.map(r=>num(r[k])).filter(v=>v!==null);
+ let soot=vals(kS),press=vals(kP),cool=vals(kC),regen=vals(kR);
+ let duration='—';if(kT){let d=data.map(r=>new Date(r[kT])).filter(x=>!isNaN(x));if(d.length>1){let sec=(d[d.length-1]-d[0])/1000;duration=Math.floor(sec/60)+' min '+Math.round(sec%60)+' sec'}}
+ let mins=a=>a.length?Math.min(...a).toFixed(2):'—',maxs=a=>a.length?Math.max(...a).toFixed(2):'—';
+ set('rows',data.length.toLocaleString('ro-RO'));set('duration',duration);set('sootrange',mins(soot)+' / '+maxs(soot)+' g');set('pressrange',mins(press)+' / '+maxs(press)+' mbar');set('coolrange',mins(cool)+' / '+maxs(cool)+' °C');
+ let active=regen.filter(x=>x===1||x===2).length;let act=regen.filter(x=>x===2).length;set('regentime',regen.length?Math.round(active* (duration!=='—'?((new Date(data[data.length-1][kT])-new Date(data[0][kT]))/1000/regen.length):0))+' sec':'—');
+ let notes=[];if(kS&&soot.length)notes.push('Funingine: '+mins(soot)+'–'+maxs(soot)+' g; început '+soot[0].toFixed(2)+' g, final '+soot[soot.length-1].toFixed(2)+' g.');
+ if(kP&&press.length)notes.push('Presiune diferențială: '+mins(press)+'–'+maxs(press)+' mbar.');
+ if(kR&&regen.length)notes.push('Stări regenerare: 0='+regen.filter(x=>x===0).length+', 1='+regen.filter(x=>x===1).length+', 2='+act+'. Starea 1 este pasivă, 2 activă conform descrierii din fișier.');
+ if(!kS&&!kP&&!kR)notes.push('Nu au fost găsite coloanele DPF așteptate.');
+ $('analysis').textContent=notes.join(' ')+' Rezultatele descriu strict valorile din CSV; nu sunt praguri de diagnostic și nu confirmă singure starea fizică a filtrului.';
+ log('CSV analizat: '+data.length+' rânduri; coloane '+keys.length);rows=data;
+}
+$('export').onclick=()=>{let blob=new Blob([JSON.stringify({created:new Date().toISOString(),latest,logs},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='duster-obd-sesiune.json';a.click();URL.revokeObjectURL(a.href)};
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(e=>log('Service worker: '+e.message)));
+</script></body></html>
