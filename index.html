@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
-<meta name="description" content="Analizor CSV offline pentru Dacia Duster 1.5 Blue dCi (DPF, EGR, Turbină)">
-<title>Duster OBD Monitor v0.2.1 — Analiză CSV & Grafice</title>
+<meta name="description" content="Analizor CSV offline și monitor OBD-II Bluetooth LE (4.0+) pentru Dacia Duster 1.5 Blue dCi">
+<title>Duster OBD Monitor v0.3.0 — Analiză CSV, Grafice & BLE (4.0+)</title>
 <style>
   :root {
     color-scheme: dark;
@@ -48,6 +48,7 @@
   }
   header h1 { font-size: 1.2rem; font-weight: 700; }
   header p { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
+  .badge-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .badge {
     background: var(--info-bg);
     color: var(--accent);
@@ -57,20 +58,45 @@
     font-size: 0.78rem;
     font-weight: 600;
   }
-  .upload-card {
-    background: var(--panel);
-    border: 2px dashed var(--border);
-    border-radius: 14px;
-    padding: 20px;
-    text-align: center;
+  .badge.ble-connected {
+    background: var(--ok-bg);
+    color: #4ade80;
+    border-color: rgba(34, 197, 94, 0.4);
+  }
+
+  .grid-top {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 14px;
     margin-bottom: 14px;
+  }
+  .upload-card, .ble-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+  }
+  .upload-card {
+    border: 2px dashed var(--border);
+    text-align: center;
     transition: border-color 0.2s, background 0.2s;
   }
   .upload-card.dragover {
     border-color: var(--accent);
     background: rgba(56, 189, 248, 0.06);
   }
-  .file-status {
+  .ble-card h2 {
+    font-size: 1rem;
+    font-weight: 700;
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ble-sub { font-size: 0.82rem; color: var(--muted); margin-bottom: 12px; }
+  .status-line, .file-status {
     margin-top: 8px;
     font-size: 0.82rem;
     color: var(--muted);
@@ -82,31 +108,78 @@
     gap: 10px;
     margin-top: 12px;
   }
+  .ble-card .btn-row { justify-content: flex-start; margin-top: 0; }
   button, .file-label {
     cursor: pointer;
     border: 1px solid var(--border);
     background: var(--panel-2);
     color: var(--text);
-    padding: 10px 15px;
+    padding: 9px 14px;
     border-radius: 10px;
-    font-size: 0.86rem;
+    font-size: 0.84rem;
     font-weight: 600;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     transition: all 0.15s ease;
   }
-  button:hover, .file-label:hover {
+  button:hover:not(:disabled), .file-label:hover {
     border-color: var(--accent);
     background: rgba(56, 189, 248, 0.12);
   }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
   button.primary, .file-label.primary {
     background: var(--accent-2);
     border-color: var(--accent-2);
     color: #061322;
   }
-  button.primary:hover, .file-label.primary:hover { background: var(--accent); }
+  button.primary:hover:not(:disabled), .file-label.primary:hover { background: var(--accent); }
   input[type="file"] { display: none; }
+
+  .live-mini {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .live-box {
+    background: var(--panel-2);
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .live-box .k { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
+  .live-box .v { font-size: 1.05rem; font-weight: 700; margin-top: 2px; }
+
+  .cmd-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .cmd-row input {
+    flex: 1;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    font-family: monospace;
+    font-size: 0.84rem;
+  }
+  .ble-log {
+    margin-top: 10px;
+    background: #090e1a;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.76rem;
+    max-height: 118px;
+    overflow-y: auto;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
 
   .verdict {
     display: none;
@@ -264,21 +337,52 @@
 <div class="container">
   <header>
     <div>
-      <h1>DUSTER OBD MONITOR · Analiză CSV & Grafice</h1>
-      <p>Dacia Duster 1.5 Blue dCi · Procesare 100% locală în browser (fără date live)</p>
+      <h1>DUSTER OBD MONITOR · CSV, Grafice & BLE (4.0+)</h1>
+      <p>Dacia Duster 1.5 Blue dCi · Analiză CSV locală + conectare Web Bluetooth LE (4.0+)</p>
     </div>
-    <span class="badge">Versiune 0.2.1 · CSV Offline</span>
+    <div class="badge-row">
+      <span class="badge">Versiune 0.3.0</span>
+      <span class="badge" id="bleBadge">BLE: Deconectat</span>
+    </div>
   </header>
 
-  <div class="upload-card" id="dropZone">
-    <p><strong>Încarcă exportul CSV din Car Scanner</strong> (atinge butonul sau trage fișierul aici)</p>
-    <div class="btn-row">
-      <label class="file-label primary" for="csvInput">Alege fișier CSV</label>
-      <input type="file" id="csvInput" accept=".csv,text/csv">
-      <button id="btnDemoGood" type="button">Exemplu: Regenerare urbană OK (3,76 g)</button>
-      <button id="btnExportJson" type="button">Export sesiune JSON</button>
+  <div class="grid-top">
+    <div class="upload-card" id="dropZone">
+      <p><strong>1. Analiză fișier CSV (Car Scanner)</strong></p>
+      <p style="font-size:0.82rem;color:var(--muted);margin-top:4px;">Alege fișierul CSV sau trage-l aici pentru grafice și raport</p>
+      <div class="btn-row">
+        <label class="file-label primary" for="csvInput">Alege fișier CSV</label>
+        <input type="file" id="csvInput" accept=".csv,text/csv">
+        <button id="btnDemoGood" type="button">Exemplu urban (3,76 g)</button>
+        <button id="btnExportJson" type="button">Export JSON</button>
+      </div>
+      <div class="file-status" id="fileStatus">Niciun fișier CSV încărcat.</div>
     </div>
-    <div class="file-status" id="fileStatus">Niciun fișier încărcat.</div>
+
+    <div class="ble-card">
+      <h2>
+        <span>2. Conectare OBD-II Bluetooth LE (4.0+)</span>
+      </h2>
+      <p class="ble-sub">Necesită HTTPS, browser compatibil (Chrome/Edge) și adaptor ELM327 BLE (4.0+).</p>
+      <div class="btn-row">
+        <button id="btnBleConnect" class="primary" type="button">Conectează BLE</button>
+        <button id="btnBleDisconnect" type="button" disabled>Deconectează</button>
+        <button id="btnBlePoll" type="button" disabled>Pornește citire live</button>
+      </div>
+
+      <div class="live-mini">
+        <div class="live-box"><div class="k">Turație (010C)</div><div class="v" id="liveRpm">—</div></div>
+        <div class="live-box"><div class="k">Viteză (010D)</div><div class="v" id="liveSpeed">—</div></div>
+        <div class="live-box"><div class="k">Temp. lichid (0105)</div><div class="v" id="liveCoolant">—</div></div>
+      </div>
+
+      <div class="cmd-row">
+        <input id="bleCmdInput" type="text" placeholder="Comandă AT/OBD (ex. ATI, 010C, 0105)" disabled>
+        <button id="btnBleSend" type="button" disabled>Trimite</button>
+      </div>
+      <div class="status-line" id="bleStatus">Așteaptă conectarea la un adaptor Bluetooth LE (4.0+).</div>
+      <div class="ble-log" id="bleLog">[BLE] Modul pregătit. Închide aplicațiile care țin adaptorul conectat înainte de scanare.</div>
+    </div>
   </div>
 
   <div id="verdictBanner" class="verdict">
@@ -339,7 +443,7 @@
     <div class="card">
       <h2>Interpretare & Observații Sesiune</h2>
       <div class="alert-list" id="alertList">
-        <div class="alert-item info">Încarcă un fișier CSV din Car Scanner sau apasă pe butonul de exemplu pentru a genera graficele și analiza.</div>
+        <div class="alert-item info">Încarcă un fișier CSV, apasă pe Exemplu urban sau conectează un adaptor OBD-II Bluetooth LE (4.0+).</div>
       </div>
     </div>
 
@@ -395,15 +499,15 @@
   </div>
 
   <footer>
-    Versiune 0.2.1 · Duster OBD Monitor (Analizor CSV & Grafice). Datele rămân strict în browserul tău.
+    Versiune 0.3.0 · Duster OBD Monitor (CSV, Grafice & Bluetooth LE 4.0+). Datele rămân strict în browserul tău.
   </footer>
 </div>
 
 <script>
 (function () {
   const $ = id => document.getElementById(id);
-  const STORAGE_THRESHOLDS = 'duster_obd_thresholds_v2';
-  const STORAGE_HISTORY = 'duster_obd_history_v2';
+  const STORAGE_THRESHOLDS = 'duster_obd_thresholds_v3';
+  const STORAGE_HISTORY = 'duster_obd_history_v3';
 
   const defaultThresholds = {
     sootWarn: 22,
@@ -415,6 +519,17 @@
 
   let thresholds = loadThresholds();
   let lastSession = null;
+
+  // BLE state
+  let bleDevice = null;
+  let bleServer = null;
+  let bleWriteChar = null;
+  let bleNotifyChar = null;
+  let bleRxBuffer = '';
+  let blePollTimer = null;
+  let blePollingActive = false;
+  let blePendingResolve = null;
+  let bleQueue = Promise.resolve();
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -432,6 +547,249 @@
     el.style.color = isError ? '#f87171' : '#94a3b8';
   }
 
+  function appendBleLog(line) {
+    const el = $('bleLog');
+    if (!el) return;
+    const now = new Date().toTimeString().split(' ')[0];
+    el.textContent += `\n[${now}] ${line}`;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function setBleUiState(connected) {
+    $('btnBleConnect').disabled = connected;
+    $('btnBleDisconnect').disabled = !connected;
+    $('btnBlePoll').disabled = !connected;
+    $('bleCmdInput').disabled = !connected;
+    $('btnBleSend').disabled = !connected;
+    const badge = $('bleBadge');
+    if (connected) {
+      badge.textContent = 'BLE: Conectat';
+      badge.classList.add('ble-connected');
+    } else {
+      badge.textContent = 'BLE: Deconectat';
+      badge.classList.remove('ble-connected');
+      $('btnBlePoll').textContent = 'Pornește citire live';
+    }
+  }
+
+  function setBleStatus(msg, isError = false) {
+    const el = $('bleStatus');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.color = isError ? '#f87171' : '#94a3b8';
+  }
+
+  // Known BLE serial / ELM327 GATT service & characteristic UUIDs
+  const KNOWN_BLE_UUIDS = [
+    '0000ffe0-0000-1000-8000-00805f9b34fb', // HM-10 / JDY / generic BLE UART
+    '0000fff0-0000-1000-8000-00805f9b34fb', // common BLE OBD / serial
+    '6e400001-b5a3-f393-e0a9-e50e24dcca9e', // Nordic UART Service (NUS)
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2', // Microchip Transparent UART
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455'  // ISSC transparent serial
+  ];
+
+  async function findSerialCharacteristics(server) {
+    const services = await server.getPrimaryServices();
+    let writeChar = null;
+    let notifyChar = null;
+
+    for (const svc of services) {
+      const chars = await svc.getCharacteristics();
+      for (const ch of chars) {
+        if (!writeChar && (ch.properties.write || ch.properties.writeWithoutResponse)) {
+          writeChar = ch;
+        }
+        if (!notifyChar && ch.properties.notify) {
+          notifyChar = ch;
+        }
+      }
+      if (writeChar && notifyChar) break;
+    }
+    return { writeChar, notifyChar };
+  }
+
+  function parseObdFrame(rawText) {
+    const clean = String(rawText || '').replace(/[^0-9A-Fa-f]/g, ' ').trim();
+    const tokens = clean ? clean.split(/\s+/) : [];
+    const bytes = tokens
+      .filter(t => t.length === 2)
+      .map(t => parseInt(t, 16))
+      .filter(n => !Number.isNaN(n));
+
+    for (let i = 0; i < bytes.length - 1; i++) {
+      const modeResp = bytes[i];
+      const pid = bytes[i + 1];
+      if (modeResp === 0x41) {
+        if (pid === 0x0C && i + 3 < bytes.length) {
+          const rpm = ((bytes[i + 2] * 256) + bytes[i + 3]) / 4;
+          $('liveRpm').textContent = `${Math.round(rpm)} rpm`;
+        } else if (pid === 0x0D && i + 2 < bytes.length) {
+          const kmh = bytes[i + 2];
+          $('liveSpeed').textContent = `${kmh} km/h`;
+        } else if (pid === 0x05 && i + 2 < bytes.length) {
+          const tempC = bytes[i + 2] - 40;
+          $('liveCoolant').textContent = `${tempC} °C`;
+        }
+      }
+    }
+  }
+
+  function handleBleNotification(event) {
+    const decoder = new TextDecoder('utf-8');
+    const chunk = decoder.decode(event.target.value, { stream: true });
+    bleRxBuffer += chunk;
+    if (bleRxBuffer.includes('>')) {
+      const parts = bleRxBuffer.split('>');
+      bleRxBuffer = parts.pop() || '';
+      const responseText = parts.join('>').replace(/\r/g, ' ').replace(/\n/g, ' ').trim();
+      if (responseText) {
+        appendBleLog(`RX: ${responseText}`);
+        parseObdFrame(responseText);
+      }
+      if (blePendingResolve) {
+        const res = blePendingResolve;
+        blePendingResolve = null;
+        res(responseText);
+      }
+    }
+  }
+
+  function enqueueBleCommand(cmd, timeoutMs = 1500) {
+    bleQueue = bleQueue.then(async () => {
+      if (!bleWriteChar) return;
+      const trimmed = String(cmd || '').trim();
+      if (!trimmed) return;
+      appendBleLog(`TX: ${trimmed}`);
+      const encoder = new TextEncoder();
+      const payload = encoder.encode(trimmed + '\r');
+
+      await new Promise((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            if (blePendingResolve === done) blePendingResolve = null;
+            resolve();
+          }
+        }, timeoutMs);
+
+        const done = () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve();
+          }
+        };
+
+        blePendingResolve = done;
+
+        const sendPromise = bleWriteChar.writeValueWithoutResponse
+          ? bleWriteChar.writeValueWithoutResponse(payload)
+          : bleWriteChar.writeValue(payload);
+
+        sendPromise.catch(err => {
+          appendBleLog(`Eroare scriere BLE: ${err.message || err}`);
+          done();
+        });
+      });
+    });
+    return bleQueue;
+  }
+
+  function stopBlePolling() {
+    blePollingActive = false;
+    if (blePollTimer) {
+      clearInterval(blePollTimer);
+      blePollTimer = null;
+    }
+    $('btnBlePoll').textContent = 'Pornește citire live';
+  }
+
+  async function connectBleDevice() {
+    if (!navigator.bluetooth) {
+      setBleStatus('Web Bluetooth nu este disponibil în acest browser (folosește Chrome/Edge pe HTTPS).', true);
+      appendBleLog('navigator.bluetooth indisponibil.');
+      return;
+    }
+
+    try {
+      setBleStatus('Se caută adaptoare Bluetooth LE (4.0+)...');
+      const options = {
+        acceptAllDevices: true,
+        optionalServices: KNOWN_BLE_UUIDS
+      };
+      bleDevice = await navigator.bluetooth.requestDevice(options);
+      bleDevice.addEventListener('gattserverdisconnected', () => {
+        stopBlePolling();
+        setBleUiState(false);
+        setBleStatus('Adaptor BLE deconectat.');
+        appendBleLog('Dispozitiv BLE deconectat.');
+      });
+
+      appendBleLog(`Conectare la: ${bleDevice.name || bleDevice.id}`);
+      bleServer = await bleDevice.gatt.connect();
+      const found = await findSerialCharacteristics(bleServer);
+      bleWriteChar = found.writeChar;
+      bleNotifyChar = found.notifyChar;
+
+      if (!bleWriteChar || !bleNotifyChar) {
+        throw new Error('Nu s-au găsit caracteristici BLE de scriere/notificare compatibile.');
+      }
+
+      await bleNotifyChar.startNotifications();
+      bleNotifyChar.addEventListener('characteristicvaluechanged', handleBleNotification);
+
+      setBleUiState(true);
+      setBleStatus(`Conectat la ${bleDevice.name || 'Adaptor BLE'}. Inițializare ELM327...`);
+
+      enqueueBleCommand('ATZ', 2200);
+      enqueueBleCommand('ATE0');
+      enqueueBleCommand('ATL0');
+      enqueueBleCommand('ATS0');
+      enqueueBleCommand('ATSP0');
+      enqueueBleCommand('010C');
+    } catch (err) {
+      stopBlePolling();
+      setBleUiState(false);
+      setBleStatus(`Conexiune BLE eșuată: ${err.message || err}`, true);
+      appendBleLog(`Eroare conectare: ${err.message || err}`);
+    }
+  }
+
+  function disconnectBleDevice() {
+    stopBlePolling();
+    try {
+      if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+        bleDevice.gatt.disconnect();
+      }
+    } catch (e) {}
+    setBleUiState(false);
+    setBleStatus('Deconectat manual.');
+  }
+
+  function toggleBlePolling() {
+    if (!bleWriteChar) return;
+    if (blePollingActive) {
+      stopBlePolling();
+      appendBleLog('Citire live oprită.');
+      return;
+    }
+    blePollingActive = true;
+    $('btnBlePoll').textContent = 'Oprește citire live';
+    appendBleLog('Citire live pornită (010C RPM, 010D Viteză, 0105 Temp. lichid).');
+
+    const pollOnce = () => {
+      if (!blePollingActive || !bleWriteChar) return;
+      enqueueBleCommand('010C');
+      enqueueBleCommand('010D');
+      enqueueBleCommand('0105');
+    };
+
+    pollOnce();
+    blePollTimer = setInterval(pollOnce, 2200);
+  }
+
+  // CSV & Analysis logic
   function loadThresholds() {
     try {
       return Object.assign({}, defaultThresholds, JSON.parse(localStorage.getItem(STORAGE_THRESHOLDS)) || {});
@@ -1059,7 +1417,7 @@
       return;
     }
     const payload = {
-      version: '0.2.1',
+      version: '0.3.0',
       exportedAt: new Date().toISOString(),
       fileName: lastSession.fileName,
       rowCount: lastSession.parsed.data.length,
@@ -1073,6 +1431,26 @@
     a.download = `duster-obd-${lastSession.fileName.replace(/\.csv$/i, '')}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  });
+
+  $('btnBleConnect').addEventListener('click', connectBleDevice);
+  $('btnBleDisconnect').addEventListener('click', disconnectBleDevice);
+  $('btnBlePoll').addEventListener('click', toggleBlePolling);
+  $('btnBleSend').addEventListener('click', () => {
+    const val = $('bleCmdInput').value.trim();
+    if (val) {
+      enqueueBleCommand(val);
+      $('bleCmdInput').value = '';
+    }
+  });
+  $('bleCmdInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      const val = $('bleCmdInput').value.trim();
+      if (val) {
+        enqueueBleCommand(val);
+        $('bleCmdInput').value = '';
+      }
+    }
   });
 
   $('btnSaveThresholds').addEventListener('click', saveThresholds);
