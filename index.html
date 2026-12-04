@@ -285,3 +285,382 @@ function startSafePoll() {
       } catch (e) {
         log(`Citire ${p}: ${e.message}`);
       }
+    }
+  }, 1500);
+}
+
+function onNotify(e) {
+  const chunk = new TextDecoder().decode(e.target.value);
+  rxBuffer += chunk;
+
+  if (rxBuffer.includes('>')) {
+    const idx = rxBuffer.indexOf('>');
+    const frame = rxBuffer.slice(0, idx);
+    rxBuffer = rxBuffer.slice(idx + 1);
+
+    if (pendingResolve) {
+      const resolveFn = pendingResolve;
+      pendingResolve = null;
+      resolveFn(frame);
+    }
+  }
+}
+
+async function command(cmd, timeout = 900) {
+  if (!connected && cmd !== 'ATZ') throw new Error('Neconectat');
+  if (!txChar) throw new Error('Caracteristica TX indisponibilă');
+
+  rxBuffer = '';
+  const enc = new TextEncoder().encode(cmd + '\r');
+  await writeBlePayload(txChar, enc);
+
+  return await new Promise(resolve => {
+    let settled = false;
+    pendingResolve = res => {
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    };
+
+    setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        pendingResolve = null;
+        resolve(rxBuffer || 'TIMEOUT');
+      }
+    }, timeout);
+  });
+}
+
+async function poll(pid) {
+  const raw = await command(pid);
+  const lines = String(raw).split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
+  const marker = '41' + pid.slice(2).toUpperCase();
+
+  for (const line of lines) {
+    const cleanHex = line.replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+    const pos = cleanHex.indexOf(marker);
+    if (pos >= 0) {
+      const payloadHex = cleanHex.slice(pos + 4);
+      const bytes = parseHexBytes(payloadHex);
+      const val = decode(pid, bytes);
+      if (val !== null) {
+        updatePid(pid, val);
+        return;
+      }
+    }
+  }
+  log(`${pid} -> ${raw.trim()}`);
+}
+
+$('connect').onclick = connect;
+
+$('disconnect').onclick = () => {
+  if (device?.gatt?.connected) device.gatt.disconnect();
+};
+
+$('readCodes').onclick = async () => {
+  try {
+    const r = await command('03', 2500);
+    $('dtc').textContent = 'Răspuns ECU: ' + r.trim();
+    log('DTC ' + r.trim());
+  } catch (e) {
+    $('dtc').textContent = e.message;
+  }
+};
+
+$('clearCodes').onclick = async () => {
+  if (!confirm('Ștergerea codurilor poate elimina informații utile diagnosticului. Continui?')) return;
+  try {
+    const r = await command('04', 2500);
+    $('dtc').textContent = 'Răspuns ECU: ' + r.trim();
+    log('CLEAR DTC ' + r.trim());
+  } catch (e) {
+    $('dtc').textContent = e.message;
+  }
+};
+
+/* PARSARE CSV */
+
+function detectDelimiter(text) {
+  const first = text.replace(/^\uFEFF/, '').split(/\r?\n/).find(x => x.trim()) || '';
+  const candidates = [',', ';', '\t'];
+  let best = ',';
+  let max = -1;
+
+  for (const delimiter of candidates) {
+    let count = 0;
+    let quoted = false;
+    for (let i = 0; i < first.length; i++) {
+      const c = first[i];
+      if (c === '"') {
+        if (quoted && first[i + 1] === '"') i++;
+        else quoted = !quoted;
+      } else if (c === delimiter && !quoted) {
+        count++;
+      }
+    }
+    if (count > max) { max = count; best = delimiter; }
+  }
+  return best;
+}
+
+function parseCSV(text) {
+  text = String(text || '').replace(/^\uFEFF/, '');
+  const delimiter = detectDelimiter(text);
+  const table = [];
+  let row = [];
+  let value = '';
+  let quoted = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      if (quoted && text[i + 1] === '"') { value += '"'; i++; }
+      else quoted = !quoted;
+    } else if (c === delimiter && !quoted) {
+      row.push(value);
+      value = '';
+    } else if ((c === '\n' || c === '\r') && !quoted) {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(value);
+      if (row.some(x => String(x).trim() !== '')) table.push(row);
+      row = [];
+      value = '';
+    } else {
+      value += c;
+    }
+  }
+
+  if (value.length || row.length) {
+    row.push(value);
+    if (row.some(x => String(x).trim() !== '')) table.push(row);
+  }
+
+  if (table.length < 2) return { headers: [], data: [], delimiter };
+
+  const headers = table[0].map(x => String(x).trim());
+  const data = table.slice(1).map(values => {
+    const obj = {};
+    headers.forEach((header, index) => { obj[header] = values[index] ?? ''; });
+    return obj;
+  });
+
+  return { headers, data, delimiter };
+}
+
+function num(value) {
+  if (value === null || value === undefined) return null;
+  let s = String(value).trim();
+  if (!s || s === '—' || s === '-') return null;
+  s = s.replace(/\s/g, '');
+  if (s.includes(',') && s.includes('.')) {
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.');
+    else s = s.replace(/,/g, '');
+  } else if (s.includes(',')) {
+    s = s.replace(',', '.');
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeHeader(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function findColumn(headers, parts, exactOnly = false) {
+  const normalized = headers.map(h => ({ original: h, value: normalizeHeader(h) }));
+  for (const part of parts) {
+    const target = normalizeHeader(part);
+    const exact = normalized.find(h => h.value === target);
+    if (exact) return exact.original;
+    if (!exactOnly) {
+      const found = normalized.find(h => h.value.includes(target));
+      if (found) return found.original;
+    }
+  }
+  return null;
+}
+
+function parseClock(value) {
+  if (value === null || value === undefined) return null;
+  const match = String(value).trim().match(/(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3]);
+  const fraction = match[4] ? '0.' + match[4] : 0;
+  if (hours > 23 || minutes > 59 || seconds > 59) return null;
+  return hours * 3600 + minutes * 60 + seconds + Number(fraction);
+}
+
+function formatSeconds(value) {
+  if (!Number.isFinite(value) || value < 0) return '—';
+  const total = Math.round(value);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) return `${hours} h ${minutes} min ${seconds} sec`;
+  if (minutes > 0) return `${minutes} min ${seconds} sec`;
+  return `${seconds} sec`;
+}
+
+function getMin(values) { return values.length ? Math.min(...values) : null; }
+function getMax(values) { return values.length ? Math.max(...values) : null; }
+function formatValue(value) { return value === null ? '—' : value.toFixed(2); }
+
+function analyzeCSV(text) {
+  const parsed = parseCSV(text);
+  const headers = parsed.headers;
+  const data = parsed.data;
+
+  if (!data.length || !headers.length) {
+    $('analysis').textContent = 'CSV gol, invalid sau fără rânduri de date.';
+    return;
+  }
+
+  const kS = findColumn(headers, ['SOOT IN THE PARTICLE FILTER', 'SOOT PARTICLE FILTER', 'DPF SOOT']);
+  const kP = findColumn(headers, ['PARTICLE FILTER PRESSURE DIFF', 'DPF DIFFERENTIAL PRESSURE']);
+  const kR = findColumn(headers, ['Particulate Filter DPF Regeneration in progress', 'DPF Regeneration in progress']);
+  const kC = findColumn(headers, ['Engine coolant temperature', 'Coolant temperature']);
+  const kT = findColumn(headers, ['time'], true) || findColumn(headers, ['time'], false);
+
+  const vals = key => key ? data.map(row => num(row[key])).filter(v => v !== null) : [];
+  const soot = vals(kS);
+  const press = vals(kP);
+  const cool = vals(kC);
+  const regen = vals(kR);
+
+  let clockValues = [];
+  let durationSeconds = null;
+  let elapsed = [];
+
+  if (kT) {
+    clockValues = data.map(row => parseClock(row[kT]));
+    const valid = clockValues.filter(v => v !== null);
+    if (valid.length > 1) {
+      let first = valid[0];
+      let last = valid[valid.length - 1];
+      if (last < first) last += 86400;
+      durationSeconds = last - first;
+    }
+
+    let dayOffset = 0;
+    let previous = null;
+    for (let i = 0; i < clockValues.length; i++) {
+      const current = clockValues[i];
+      if (current === null) { elapsed.push(null); continue; }
+      if (previous !== null && current < previous && (previous - current) > 12 * 3600) {
+        dayOffset += 86400;
+      }
+      elapsed.push(current + dayOffset);
+      previous = current;
+    }
+  }
+
+  const intervals = [];
+  for (let i = 0; i < elapsed.length - 1; i++) {
+    if (elapsed[i] !== null && elapsed[i + 1] !== null) {
+      const diff = elapsed[i + 1] - elapsed[i];
+      if (diff > 0 && diff < 3600) intervals.push(diff);
+    }
+  }
+
+  const sortedIntervals = [...intervals].sort((a, b) => a - b);
+  let medianInterval = null;
+  if (sortedIntervals.length) {
+    const mid = Math.floor(sortedIntervals.length / 2);
+    medianInterval = sortedIntervals.length % 2
+      ? sortedIntervals[mid]
+      : (sortedIntervals[mid - 1] + sortedIntervals[mid]) / 2;
+  }
+
+  let passiveSeconds = 0;
+  let activeSeconds = 0;
+  let creditedIntervals = 0;
+
+  if (kR && elapsed.length === data.length) {
+    for (let i = 0; i < data.length - 1; i++) {
+      const state = num(data[i][kR]);
+      const a = elapsed[i];
+      const b = elapsed[i + 1];
+      if (state === null || a === null || b === null) continue;
+      let diff = b - a;
+      if (diff <= 0) continue;
+      if (medianInterval !== null) diff = Math.min(diff, medianInterval * 2);
+      if (state === 1) { passiveSeconds += diff; creditedIntervals++; }
+      else if (state === 2) { activeSeconds += diff; creditedIntervals++; }
+    }
+  }
+
+  setVal('rows', data.length.toLocaleString('ro-RO'));
+  setVal('duration', durationSeconds === null ? '—' : formatSeconds(durationSeconds));
+  setVal('sootrange', `${formatValue(getMin(soot))} / ${formatValue(getMax(soot))} g`);
+  setVal('pressrange', `${formatValue(getMin(press))} / ${formatValue(getMax(press))} mbar`);
+  setVal('coolrange', `${formatValue(getMin(cool))} / ${formatValue(getMax(cool))} °C`);
+  setVal('regentime', kR && creditedIntervals ? formatSeconds(passiveSeconds + activeSeconds) : '—');
+
+  const notes = [
+    `Fișier analizat: ${data.length.toLocaleString('ro-RO')} înregistrări și ${headers.length} coloane.`,
+    `Separator CSV detectat: ${parsed.delimiter === '\t' ? 'TAB' : parsed.delimiter}`
+  ];
+
+  if (kS && soot.length) {
+    notes.push(`Funingine DPF: minim ${formatValue(getMin(soot))} g, maxim ${formatValue(getMax(soot))} g, start ${formatValue(soot[0])} g, final ${formatValue(soot[soot.length - 1])} g.`);
+  }
+  if (kP && press.length) {
+    notes.push(`Presiune diferențială DPF: minim ${formatValue(getMin(press))} mbar, maxim ${formatValue(getMax(press))} mbar.`);
+  }
+  if (kC && cool.length) {
+    notes.push(`Temperatură lichid de răcire: minim ${formatValue(getMin(cool))} °C, maxim ${formatValue(getMax(cool))} °C.`);
+  }
+  if (kR && regen.length) {
+    const c0 = regen.filter(x => x === 0).length;
+    const c1 = regen.filter(x => x === 1).length;
+    const c2 = regen.filter(x => x === 2).length;
+    notes.push(`Stări regenerare: 0 = ${c0}, 1 (pasivă) = ${c1}, 2 (activă) = ${c2}.`);
+    notes.push(`Timp estimat regenerare: pasivă ${formatSeconds(passiveSeconds)}, activă ${formatSeconds(activeSeconds)}.`);
+  }
+
+  $('analysis').textContent = notes.join('\n\n');
+  rows = data;
+  log(`CSV analizat: ${data.length} rânduri, ${headers.length} coloane.`);
+}
+
+$('csv').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    analyzeCSV(await file.text());
+  } catch (err) {
+    $('analysis').textContent = 'Eroare la citirea CSV: ' + err.message;
+    log('Eroare CSV: ' + err.message);
+  }
+};
+
+$('export').onclick = () => {
+  const payload = {
+    created: new Date().toISOString(),
+    deviceName: device?.name || null,
+    latest,
+    logs,
+    csvRowsCount: rows.length,
+    csvPreview: rows.slice(0, 50)
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'duster-obd-sesiune.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  log('Sesiune exportată în duster-obd-sesiune.json');
+};
+</script>
+</body>
+</html>
